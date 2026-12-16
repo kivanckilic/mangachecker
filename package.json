@@ -1,0 +1,20 @@
+{
+  "name": "mangachecker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Okunan manga/manhwa chapter takibi",
+  "scripts": {
+    "test": "node --test tests/chapter.test.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/app-launcher": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/preferences": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

@@ -1,0 +1,4 @@
+node_modules/
+keystore/
+.claude/
+*.apk
