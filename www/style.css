@@ -88,6 +88,7 @@ button { cursor: pointer; }
   transition: transform 0.2s var(--spring), background 0.2s;
 }
 .icon-btn:active { transform: scale(0.9); }
+.icon-btn.busy svg { animation: spin 0.8s linear infinite; }
 .dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 2px var(--surface); }
 
 .update-bar {

@@ -613,7 +613,7 @@
     openSheet(`
       <h2>Menü</h2>
       <button class="menu-item" id="mSites"><span class="ic">🌐</span><span><b>Siteler</b><small>Adresi değişen siteyi topluca taşı</small></span></button>
-      <button class="menu-item" id="mUpdate"><span class="ic">${update ? '✨' : '🔄'}</span><span><b>${update ? `Yeni sürüm: ${esc(update.tag)}` : 'Güncellemeleri denetle'}</b><small>${update ? 'İndirip kurmak için dokun' : 'GitHub’daki son sürüme bak'}</small></span></button>
+      <button class="menu-item" id="mUpdate"><span class="ic">${update ? '✨' : '🔄'}</span><span><b>${update ? `Yeni sürüm: ${esc(update.tag)}` : 'Güncellemeleri denetle'}</b><small>${update ? 'İndirip kurmak için dokun' : 'Yeni sürüm var mı bak'}</small></span></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
       $('#mUpdate', root).onclick = () => {
@@ -625,8 +625,13 @@
   }
 
   // ---------- updates ----------
+  // Only runs when the user taps the update button; never on its own.
+  let checking = false;
   async function checkUpdate(manual) {
     if (!(isNative && Plugins.App)) { if (manual) toast('Güncelleme telefondaki uygulamada çalışır'); return; }
+    if (checking) return;
+    checking = true;
+    $('#updBtn').classList.add('busy');
     try {
       const info = await Plugins.App.getInfo();
       appVersion = 'v' + info.version;
@@ -646,6 +651,9 @@
       }
     } catch (e) {
       if (manual) toast('Güncelleme kontrol edilemedi: ' + e.message);
+    } finally {
+      checking = false;
+      $('#updBtn').classList.remove('busy');
     }
   }
 
@@ -707,6 +715,7 @@
   $('#viewBtn').onclick = () => { view = view === 'grid' ? 'list' : 'grid'; setPref('view', view); render({ animate: true }); };
   $('#addBtn').onclick = addSheet;
   $('#menuBtn').onclick = menuSheet;
+  $('#updBtn').onclick = () => (update ? installUpdate() : checkUpdate(true));
   $('#sheetWrap').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
 
   if (isNative && Plugins.App) {
@@ -715,8 +724,6 @@
       else if (query) { query = ''; $('#search').value = ''; render(); }
       else Plugins.App.exitApp();
     });
-    // Coming back from the "allow installs" settings screen: re-check.
-    Plugins.App.addListener('resume', () => checkUpdate(false));
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 
@@ -749,6 +756,6 @@
   });
   Promise.all([loaded, playIntro()]).then(() => {
     render({ animate: true });
-    setTimeout(() => checkUpdate(false), 1200);
+    if (isNative && Plugins.App) Plugins.App.getInfo().then((i) => { appVersion = 'v' + i.version; }).catch(() => {});
   });
 })();
