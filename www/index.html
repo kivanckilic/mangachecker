@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
@@ -27,7 +27,7 @@
       </svg>
     </div>
     <div class="intro-word" id="introWord">MangaTracker</div>
-    <div class="intro-sub">kaldığın yer, tek dokunuşta</div>
+    <div class="intro-sub">pick up right where you left off</div>
   </div>
 
   <header class="top">
@@ -36,12 +36,12 @@
       <h1>Manga<span>Tracker</span></h1>
     </div>
     <div class="top-actions">
-      <button class="icon-btn" id="updBtn" aria-label="Güncellemeleri denetle" title="Güncellemeleri denetle">
+      <button class="icon-btn" id="updBtn" aria-label="Check for updates" title="Check for updates">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
         <span class="dot hidden" id="menuDot"></span>
       </button>
-      <button class="icon-btn" id="viewBtn" aria-label="Görünümü değiştir"></button>
-      <button class="icon-btn" id="menuBtn" aria-label="Menü">
+      <button class="icon-btn" id="viewBtn" aria-label="Switch view"></button>
+      <button class="icon-btn" id="menuBtn" aria-label="Menu">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
       </button>
     </div>
@@ -49,25 +49,25 @@
 
   <div id="updateBar" class="update-bar hidden"></div>
 
-  <nav class="type-seg" id="typeSeg" aria-label="Tür filtresi"></nav>
+  <nav class="type-seg" id="typeSeg" aria-label="Type filter"></nav>
 
   <div class="toolbar">
     <div class="search">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="search" type="search" placeholder="Seri ya da site ara…" autocomplete="off">
+      <input id="search" type="search" placeholder="Search series or site…" autocomplete="off">
     </div>
-    <select id="sort" aria-label="Sıralama">
-      <option value="updated">Son okunan</option>
-      <option value="name">İsim (A–Z)</option>
-      <option value="rating">Puan</option>
+    <select id="sort" aria-label="Sort">
+      <option value="updated">Last read</option>
+      <option value="name">Name (A–Z)</option>
+      <option value="rating">Rating</option>
     </select>
   </div>
-  <nav class="chips" id="filters" aria-label="Durum filtresi"></nav>
+  <nav class="chips" id="filters" aria-label="Status filter"></nav>
 
   <main id="list"></main>
   <div id="empty" class="empty hidden"></div>
 
-  <button class="fab" id="addBtn" aria-label="Yeni seri ekle">
+  <button class="fab" id="addBtn" aria-label="Add series">
     <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
   </button>
 

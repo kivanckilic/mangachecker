@@ -9,19 +9,19 @@
   const STORE_KEY = 'series_v1';
   const UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
   const STATUSES = [
-    { id: 'reading', label: 'Okuyorum' },
-    { id: 'onhold', label: 'Beklemede' },
-    { id: 'completed', label: 'Bitti' },
-    { id: 'dropped', label: 'Bıraktım' },
-    { id: 'disliked', label: 'Beğenmedim' },
+    { id: 'reading', label: 'Reading' },
+    { id: 'onhold', label: 'On hold' },
+    { id: 'completed', label: 'Completed' },
+    { id: 'dropped', label: 'Dropped' },
+    { id: 'disliked', label: 'Disliked' },
   ];
   const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[0]).label;
   const TYPES = [{ id: 'manga', label: 'Manga' }, { id: 'manhwa', label: 'Manhwa' }];
   const typeOf = (s) => s.type || 'manga';
   const typeLabel = (id) => (TYPES.find((t) => t.id === id) || TYPES[0]).label;
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-  const DAY_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
-  const DAY_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   const pref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
@@ -99,7 +99,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const hue = (name) => [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
-  const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toLocaleUpperCase('tr');
+  const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
 
   function chapterUrl(s, ch = s.chapter) {
     if (s.template) return C.buildUrl(s.template, ch);
@@ -111,17 +111,17 @@
   const readTime = (s) => s.readAt || s.updatedAt || 0;
   const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   function relTime(ts) {
-    if (!ts) return 'hiç';
+    if (!ts) return 'never';
     const day = new Date(ts); day.setHours(0, 0, 0, 0);
     const days = Math.round((startOfToday() - day.getTime()) / 864e5);
-    if (days <= 0) return 'bugün';
-    if (days === 1) return 'dün';
-    if (days < 7) return days + ' gün önce';
-    if (days < 30) return Math.floor(days / 7) + ' hafta önce';
-    if (days < 365) return Math.floor(days / 30) + ' ay önce';
-    return Math.floor(days / 365) + ' yıl önce';
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return days + ' days ago';
+    if (days < 30) { const w = Math.floor(days / 7); return w === 1 ? '1 week ago' : w + ' weeks ago'; }
+    if (days < 365) { const m = Math.floor(days / 30); return m === 1 ? '1 month ago' : m + ' months ago'; }
+    { const y = Math.floor(days / 365); return y === 1 ? '1 year ago' : y + ' years ago'; }
   }
-  const fullDate = (ts) => (ts ? new Date(ts).toLocaleString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+  const fullDate = (ts) => (ts ? new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
   // Release day is today and the user has not read it yet today -> float to the top.
   function isToday(s) {
     if (s.releaseDay == null || s.hiatus) return false;
@@ -142,7 +142,7 @@
   }
 
   async function openUrl(url) {
-    if (!url) return toast('Bu seri için link yok');
+    if (!url) return toast('No link for this series');
     try {
       if (isNative && Plugins.AppLauncher) return void (await Plugins.AppLauncher.openUrl({ url }));
     } catch (e) { console.warn('AppLauncher failed', e); }
@@ -154,7 +154,7 @@
     return new Promise((res, rej) => {
       const im = new Image();
       im.onload = () => res(im);
-      im.onerror = () => rej(new Error('Resim açılamadı'));
+      im.onerror = () => rej(new Error('Could not open the image'));
       im.src = src;
     });
   }
@@ -171,7 +171,7 @@
   const fileToDataUrl = (file) => new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result);
-    r.onerror = () => rej(new Error('Dosya okunamadı'));
+    r.onerror = () => rej(new Error('Could not read the file'));
     r.readAsDataURL(file);
   });
   function headerOf(headers, name) {
@@ -180,23 +180,23 @@
     return k ? String(headers[k]) : '';
   }
   async function httpGet(url, responseType, referer) {
-    if (!(isNative && Plugins.CapacitorHttp)) throw new Error('Bu özellik telefonda çalışır');
+    if (!(isNative && Plugins.CapacitorHttp)) throw new Error('This works in the phone app');
     const headers = { 'User-Agent': UA };
     if (referer) headers.Referer = referer;
     const r = await Plugins.CapacitorHttp.request({ url, method: 'GET', responseType, headers, connectTimeout: 15000, readTimeout: 20000 });
-    if (r.status >= 400) throw new Error('Site ' + r.status + ' hatası verdi');
+    if (r.status >= 400) throw new Error('The site returned error ' + r.status);
     return r;
   }
   async function imageFromUrl(url, referer) {
     const r = await httpGet(url, 'blob', referer);
     const ct = headerOf(r.headers, 'content-type').split(';')[0] || 'image/jpeg';
-    if (!/^image\//.test(ct)) throw new Error('Bu link bir resim değil');
+    if (!/^image\//.test(ct)) throw new Error('That link is not an image');
     return toPoster(`data:${ct};base64,${r.data}`);
   }
   // Look for the cover in the page's og:image, trying the chapter page then its parent pages.
   async function findPosterOnSite(s) {
     const start = chapterUrl(s);
-    if (!start) throw new Error('Link yok');
+    if (!start) throw new Error('No link');
     const tries = [start];
     const u = new URL(start);
     const parts = u.pathname.replace(/\/+$/, '').split('/');
@@ -210,7 +210,7 @@
         if (m) return imageFromUrl(new URL(m[1].replace(/&amp;/g, '&'), page).toString(), page);
       } catch (e) { console.warn(page, e); }
     }
-    throw new Error('Sitede kapak bulunamadı');
+    throw new Error('No cover found on the site');
   }
 
   // ---------- toast ----------
@@ -219,7 +219,7 @@
     const el = $('#toast');
     el.classList.add('hidden');
     void el.offsetWidth; // restart the pop-in animation
-    el.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Geri al</button>' : '');
+    el.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
     el.classList.remove('hidden');
     if (undo) $('button', el).onclick = () => { hideToast(); undo(); };
     clearTimeout(toastTimer);
@@ -229,11 +229,11 @@
 
   // ---------- list ----------
   function visible() {
-    const q = query.trim().toLocaleLowerCase('tr');
+    const q = query.trim().toLowerCase();
     const list = series.filter((s) => (typeFilter === 'all' || typeOf(s) === typeFilter) &&
       (filter === 'all' || s.status === filter) &&
-      (!q || s.name.toLocaleLowerCase('tr').includes(q) || hostOfSeries(s).includes(q)));
-    const byName = (a, b) => a.name.localeCompare(b.name, 'tr');
+      (!q || s.name.toLowerCase().includes(q) || hostOfSeries(s).includes(q)));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
     const cmp = sort === 'name' ? byName
       : sort === 'rating' ? (a, b) => (b.rating || 0) - (a.rating || 0) || byName(a, b)
       : (a, b) => readTime(b) - readTime(a);
@@ -242,14 +242,14 @@
   }
 
   function renderFilters() {
-    $('#typeSeg').innerHTML = [{ id: 'all', label: 'Tümü' }, ...TYPES].map((t) => {
+    $('#typeSeg').innerHTML = [{ id: 'all', label: 'All' }, ...TYPES].map((t) => {
       const n = t.id === 'all' ? series.length : series.filter((s) => typeOf(s) === t.id).length;
       return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}">${t.label}<b>${n}</b></button>`;
     }).join('');
     const inType = series.filter((s) => typeFilter === 'all' || typeOf(s) === typeFilter);
     const counts = { all: inType.length };
     STATUSES.forEach((st) => (counts[st.id] = inType.filter((s) => s.status === st.id).length));
-    $('#filters').innerHTML = [{ id: 'all', label: 'Hepsi' }, ...STATUSES]
+    $('#filters').innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES]
       .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
       .join('');
   }
@@ -259,9 +259,9 @@
   const ICON_DOTS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
   function flagsHtml(s, today) {
-    return (today ? '<span class="flag today">🔥 Bugün</span>' : '') +
+    return (today ? '<span class="flag today">🔥 Today</span>' : '') +
       (s.hiatus ? '<span class="flag hiatus">⏸ Hiatus</span>' : '') +
-      (s.caughtUp ? '<span class="flag caught">✓ Güncel</span>' : '');
+      (s.caughtUp ? '<span class="flag caught">✓ Caught up</span>' : '');
   }
 
   function itemHtml(s, i, animate) {
@@ -269,13 +269,13 @@
     const cls = (today ? ' is-today' : '') + (animate ? ' enter' : '');
     const style = animate ? ` style="--i:${Math.min(i, 14)}"` : '';
     const bump = s.id === bumpId ? ' class="bump"' : '';
-    const site = esc(C.siteName(hostOfSeries(s)) || 'link yok');
+    const site = esc(C.siteName(hostOfSeries(s)) || 'no link');
     const flags = flagsHtml(s, today);
     const day = s.releaseDay != null ? DAY_SHORT[s.releaseDay] : '';
     const rating = s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '';
     if (view === 'grid') {
       return `<article class="tile${cls}"${style} data-id="${s.id}">
-        <button class="tile-main" data-act="open" aria-label="${esc(s.name)} chapter ${esc(s.chapter)} aç">
+        <button class="tile-main" data-act="open" aria-label="${esc(s.name)} — open chapter ${esc(s.chapter)}">
           ${posterHtml(s)}
           <span class="shade"></span>
           <span class="chpill">Ch. <b${bump}>${esc(s.chapter)}</b></span>
@@ -287,24 +287,24 @@
             <span class="meta">📖 ${relTime(readTime(s))}${day ? ` · 📅 ${day}` : ''}</span>
           </span>
         </button>
-        <button class="tinc" data-act="inc" aria-label="Sonraki chapter">+1</button>
-        <button class="tmore" data-act="edit" aria-label="Düzenle">${ICON_DOTS}</button>
+        <button class="tinc" data-act="inc" aria-label="Next chapter">+1</button>
+        <button class="tmore" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
       </article>`;
     }
     return `<article class="card${cls}"${style} data-id="${s.id}">
-      <button class="card-main" data-act="open" aria-label="${esc(s.name)} chapter ${esc(s.chapter)} aç">
+      <button class="card-main" data-act="open" aria-label="${esc(s.name)} — open chapter ${esc(s.chapter)}">
         ${posterHtml(s)}
         <span class="info">
           <span class="title">${esc(s.name)}</span>
-          <span class="meta"><span>${site}</span><span class="badge ${s.status}">${statusLabel(s.status)}</span><span class="badge type">${typeLabel(typeOf(s))}</span>${s.template ? '' : '<span class="badge manual">link elle</span>'}</span>
+          <span class="meta"><span>${site}</span><span class="badge ${s.status}">${statusLabel(s.status)}</span><span class="badge type">${typeLabel(typeOf(s))}</span>${s.template ? '' : '<span class="badge manual">manual link</span>'}</span>
           <span class="meta">${rating}<span>📖 ${relTime(readTime(s))}</span>${day ? `<span>📅 ${day}</span>` : ''}</span>
           ${flags ? `<span class="flags">${flags}</span>` : ''}
         </span>
       </button>
       <div class="card-side">
         <div class="ch"><small>Chapter</small><b${bump}>${esc(s.chapter)}</b></div>
-        <button class="inc" data-act="inc" aria-label="Sonraki chapter">+1</button>
-        <button class="more" data-act="edit" aria-label="Düzenle">${ICON_DOTS}</button>
+        <button class="inc" data-act="inc" aria-label="Next chapter">+1</button>
+        <button class="more" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
       </div>
     </article>`;
   }
@@ -322,10 +322,10 @@
     const empty = $('#empty');
     if (series.length === 0) {
       empty.innerHTML = `<svg class="art" viewBox="0 0 120 120"><rect x="26" y="24" width="60" height="80" rx="8" fill="#21212b"/><rect x="36" y="40" width="30" height="5" rx="2.5" fill="#2c2c38"/><rect x="36" y="52" width="40" height="5" rx="2.5" fill="#2c2c38"/><path d="M70 18 h22 v52 l-11 -9 l-11 9 z" fill="#ff8a4c"/></svg>
-        <b>Raf boş görünüyor</b>Sağ alttaki <b style="display:inline;font-size:inherit">+</b> ile okuduğun bir chapterın linkini, numarasını ve serinin adını ekle.`;
+        <b>Your shelf is empty</b>Tap <b style="display:inline;font-size:inherit">+</b> at the bottom right and add a chapter link, its number and the series name.`;
       empty.classList.remove('hidden');
     } else if (list.length === 0) {
-      empty.innerHTML = 'Bu filtrede seri yok.';
+      empty.innerHTML = 'No series match this filter.';
       empty.classList.remove('hidden');
     } else empty.classList.add('hidden');
   }
@@ -344,7 +344,7 @@
     bumpId = s.id;
     patchSeries(s.id, { chapter: next, readAt: Date.now() });
     if (navigator.vibrate) navigator.vibrate(12);
-    const note = s.template ? '' : ' · linki düzenle’den güncelle';
+    const note = s.template ? '' : ' · update the link from Edit';
     toast(`${s.name}: chapter ${next}${note}`, () => patchSeries(s.id, before, { touch: false }));
   }
 
@@ -388,28 +388,28 @@
       box.className = 'detect';
       if (result.status === 'invalid') {
         result = null;
-        box.innerHTML = '<div class="t">Link ve chapter no gir</div>Link https:// ile başlamalı, chapter no sayı olmalı (ör. 75 ya da 75.5).';
+        box.innerHTML = '<div class="t">Enter a link and chapter number</div>The link must start with https:// and the chapter must be a number (e.g. 75 or 75.5).';
         return;
       }
       if (result.status === 'notfound') {
         box.classList.add('warn');
-        box.innerHTML = '<div class="t">Chapter numarası linkte yok</div>Bu sitede link otomatik bulunamaz. Seri yine eklenir, chapter değişince yeni linki düzenle ekranından yapıştırırsın.';
+        box.innerHTML = '<div class="t">The chapter number is not in the link</div>Links can’t be built automatically for this site. The series is still added; when the chapter changes, paste the new link from Edit.';
         return;
       }
       if (chosen >= result.candidates.length) chosen = result.candidates.length - 1;
       if (result.status === 'ambiguous') {
         const t = result.candidates[chosen].template;
         box.classList.add('warn');
-        box.innerHTML = `<div class="t">Numara linkte ${result.candidates.length} yerde geçiyor, chapter olanı seç:</div>
+        box.innerHTML = `<div class="t">The number appears ${result.candidates.length} times in the link — pick the chapter one:</div>
           <div class="cands">${result.candidates.map((c, i) => `
             <button type="button" class="cand ${i === chosen ? 'on' : ''}" data-cand="${i}"><code>${esc(url.slice(0, c.start))}<mark>${esc(url.slice(c.start, c.end))}</mark>${esc(url.slice(c.end))}</code></button>`).join('')}
           </div>
-          <div style="margin-top:8px">Sonraki chapter: <code>${esc(C.buildUrl(t, C.nextChapter(ch)))}</code></div>`;
+          <div style="margin-top:8px">Next chapter: <code>${esc(C.buildUrl(t, C.nextChapter(ch)))}</code></div>`;
         box.querySelectorAll('[data-cand]').forEach((b) => (b.onclick = () => { chosen = Number(b.dataset.cand); run(); }));
         return;
       }
       box.classList.add('ok');
-      box.innerHTML = `<div class="t">✓ Link anlaşıldı</div>Sonraki chapter: <code>${esc(C.buildUrl(result.template, C.nextChapter(ch)))}</code>`;
+      box.innerHTML = `<div class="t">✓ Link understood</div>Next chapter: <code>${esc(C.buildUrl(result.template, C.nextChapter(ch)))}</code>`;
     }
     $(urlSel, root).addEventListener('input', run);
     $(chSel, root).addEventListener('input', run);
@@ -443,22 +443,22 @@
   function addSheet() {
     let pendingPoster = null;
     openSheet(`
-      <h2>Yeni seri</h2>
+      <h2>New series</h2>
       <div class="poster-edit">
         <div id="aPoster"><div class="poster" style="--h:20"><span class="ini">+</span></div></div>
         <div class="poster-actions">
-          <div class="field" style="margin:0"><label for="fName">Seri adı</label><input id="fName" autocomplete="off" placeholder="ör. Solo Leveling"></div>
-          <button type="button" class="small-btn" id="aPick">🖼️ Poster seç (opsiyonel)</button>
+          <div class="field" style="margin:0"><label for="fName">Series name</label><input id="fName" autocomplete="off" placeholder="e.g. Solo Leveling"></div>
+          <button type="button" class="small-btn" id="aPick">🖼️ Pick a poster (optional)</button>
         </div>
       </div>
-      <div class="field"><label>Tür</label>
+      <div class="field"><label>Type</label>
         <div class="seg two" id="aType">${TYPES.map((t, i) => `<button type="button" data-t="${t.id}" class="${(typeFilter === 'all' ? i === 0 : typeFilter === t.id) ? 'on' : ''}">${t.label}</button>`).join('')}</div>
       </div>
-      <div class="field"><label for="fUrl">Bir chapterın linki</label><input id="fUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
-      <div class="field"><label for="fCh">Bu linkteki chapter no</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
+      <div class="field"><label for="fUrl">Link to any chapter</label><input id="fUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
+      <div class="field"><label for="fCh">Chapter number in that link</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
       <div class="detect hidden" id="fDetect"></div>
-      <button class="btn primary" id="fSave">Rafa ekle</button>
-      <button class="btn ghost" data-close>Vazgeç</button>`, (root) => {
+      <button class="btn primary" id="fSave">Add to shelf</button>
+      <button class="btn ghost" data-close>Cancel</button>`, (root) => {
       const d = wireDetect(root, '#fUrl', '#fCh', '#fDetect');
       const urlInput = $('#fUrl', root);
       const nameInput = $('#fName', root);
@@ -483,8 +483,8 @@
       $('#fSave', root).onclick = async () => {
         const name = nameInput.value.trim();
         const r = d.get();
-        if (!name) return toast('Seri adını yaz');
-        if (!r) return toast('Link ve chapter no gerekli');
+        if (!name) return toast('Enter the series name');
+        if (!r) return toast('A link and chapter number are required');
         const now = Date.now();
         const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
         if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Poster kaydedilemedi'); } }
@@ -494,7 +494,7 @@
         if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
         render({ animate: true });
-        toast(`${name} rafa eklendi`);
+        toast(`${name} added to your shelf`);
       };
       setTimeout(() => nameInput.focus(), 350);
     });
@@ -517,88 +517,88 @@
         <div id="ePosterBox">${posterHtml(s)}</div>
         <div class="poster-actions">
           <h2 style="margin:0 0 4px">${esc(s.name)}</h2>
-          <button type="button" class="small-btn" id="pGallery">🖼️ Galeriden seç</button>
-          <button type="button" class="small-btn" id="pSite">✨ Siteden bul</button>
-          <button type="button" class="small-btn" id="pLinkToggle">🔗 Resim linkiyle ekle</button>
-          ${s.poster ? '<button type="button" class="small-btn danger" id="pRemove">Posteri kaldır</button>' : ''}
+          <button type="button" class="small-btn" id="pGallery">🖼️ From gallery</button>
+          <button type="button" class="small-btn" id="pSite">✨ Find on site</button>
+          <button type="button" class="small-btn" id="pLinkToggle">🔗 From image link</button>
+          ${s.poster ? '<button type="button" class="small-btn danger" id="pRemove">Remove poster</button>' : ''}
         </div>
       </div>
-      <div class="poster-url hidden" id="pLinkRow"><input id="pLink" type="url" inputmode="url" placeholder="Resim linki (görsele basılı tut → linki kopyala)"><button type="button" class="small-btn" id="pLinkGo">Ekle</button></div>
+      <div class="poster-url hidden" id="pLinkRow"><input id="pLink" type="url" inputmode="url" placeholder="Image link (long-press image → copy link)"><button type="button" class="small-btn" id="pLinkGo">Add</button></div>
 
-      <h3>Okuma</h3>
-      <div class="field"><label for="eCh">Kaldığım chapter</label>
-        <div class="stepper"><button type="button" id="eMinus" aria-label="Bir azalt">−</button><input id="eCh" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Bir artır">+</button></div>
+      <h3>Reading</h3>
+      <div class="field"><label for="eCh">Current chapter</label>
+        <div class="stepper"><button type="button" id="eMinus" aria-label="Decrease">−</button><input id="eCh" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Increase">+</button></div>
       </div>
-      ${manual ? `<div class="field"><label for="eManual">Bu chapterın linki (bu sitede otomatik bulunamıyor)</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
+      ${manual ? `<div class="field"><label for="eManual">Link to this chapter (can’t be built automatically for this site)</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
       <div class="detect" id="ePreview"></div>
-      <p class="hint">📖 Son okuma: <b>${esc(fullDate(readTime(s)))}</b> (${relTime(readTime(s))})</p>
+      <p class="hint">📖 Last read: <b>${esc(fullDate(readTime(s)))}</b> (${relTime(readTime(s))})</p>
 
-      <h3>Durum</h3>
+      <h3>Status</h3>
       <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
 
-      <h3>Tür</h3>
+      <h3>Type</h3>
       <div class="seg two" id="eType">${TYPES.map((t) => `<button type="button" data-v="${t.id}" class="${st.type === t.id ? 'on' : ''}">${t.label}</button>`).join('')}</div>
 
-      <h3>Puanım</h3>
+      <h3>My rating</h3>
       <div class="rate">
-        <div class="rate-stars" id="rStars" role="slider" aria-label="Puan" aria-valuemin="0" aria-valuemax="5">${starsHtml(st.rating, 'lg')}</div>
+        <div class="rate-stars" id="rStars" role="slider" aria-label="Rating" aria-valuemin="0" aria-valuemax="5">${starsHtml(st.rating, 'lg')}</div>
         <span class="rate-val" id="rVal"></span>
-        <button type="button" class="small-btn" id="rClear">Sıfırla</button>
+        <button type="button" class="small-btn" id="rClear">Clear</button>
       </div>
 
-      <h3>Etiketler</h3>
+      <h3>Tags</h3>
       <div class="toggles">
-        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">⏸</span><span><b>Hiatus</b><small>Seri ara verdi</small></span><i class="sw"></i></button>
-        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Güncelim</b><small>Çıkan son chapterdayım</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">⏸</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I’m on the latest released chapter</small></span><i class="sw"></i></button>
       </div>
 
-      <h3>Yeni chapter günü</h3>
-      <p class="hint">Opsiyonel. Seçtiğin gün bu seri en üste çıkar ve 🔥 Bugün etiketi alır; o gün okuyunca etiket kalkar.</p>
+      <h3>New chapter day</h3>
+      <p class="hint">Optional. On this day the series jumps to the top with a 🔥 Today tag, which clears once you read it that day.</p>
       <div class="days" id="eDays">
         ${DAY_ORDER.map((d) => `<button type="button" data-d="${d}" class="${st.releaseDay === d ? 'on' : ''}">${DAY_SHORT[d]}</button>`).join('')}
-        <button type="button" data-d="" class="${st.releaseDay == null ? 'on' : ''}">Yok</button>
+        <button type="button" data-d="" class="${st.releaseDay == null ? 'on' : ''}">None</button>
       </div>
 
-      <h3>Seri adı</h3>
+      <h3>Series name</h3>
       <div class="field"><input id="eName" value="${esc(s.name)}" autocomplete="off"></div>
 
-      <h3>Linki güncelle</h3>
-      <p class="hint">Site adres değiştirdiyse ya da seriyi başka sitede okumaya başladıysan: yeni siteden herhangi bir chapter linki yapıştır ve numarasını yaz.</p>
-      <div class="field"><input id="nUrl" type="url" inputmode="url" placeholder="https://yeni-site…/chapter-80" autocomplete="off"></div>
-      <div class="field"><input id="nCh" inputmode="decimal" placeholder="Bu linkteki chapter no" autocomplete="off"></div>
+      <h3>Update link</h3>
+      <p class="hint">If the site moved, or you started reading this series somewhere else: paste any chapter link from the new site and enter its number.</p>
+      <div class="field"><input id="nUrl" type="url" inputmode="url" placeholder="https://new-site…/chapter-80" autocomplete="off"></div>
+      <div class="field"><input id="nCh" inputmode="decimal" placeholder="Chapter number in that link" autocomplete="off"></div>
       <div class="detect hidden" id="nDetect"></div>
-      <button class="btn ghost" id="nSave">Yeni linki kaydet</button>
+      <button class="btn ghost" id="nSave">Save new link</button>
 
-      <button class="btn danger" id="eDelete" style="margin-top:24px">Seriyi sil</button>`, (root) => {
+      <button class="btn danger" id="eDelete" style="margin-top:24px">Delete series</button>`, (root) => {
       // --- poster ---
       const refreshPoster = () => { $('#ePosterBox', root).innerHTML = posterHtml(s); render(); };
       const withBusy = async (btn, fn) => {
         const old = btn.innerHTML;
         btn.disabled = true;
-        btn.innerHTML = '<span class="spin"></span> Yükleniyor…';
-        try { await fn(); } catch (e) { toast(e.message || 'Olmadı'); } finally { btn.disabled = false; btn.innerHTML = old; }
+        btn.innerHTML = '<span class="spin"></span> Loading…';
+        try { await fn(); } catch (e) { toast(e.message || 'That didn’t work'); } finally { btn.disabled = false; btn.innerHTML = old; }
       };
-      const savePoster = async (dataUrl) => { await Posters.save(s, dataUrl); persist(); refreshPoster(); toast('Poster eklendi'); };
+      const savePoster = async (dataUrl) => { await Posters.save(s, dataUrl); persist(); refreshPoster(); toast('Poster added'); };
       $('#pGallery', root).onclick = async () => { const p = await pickImage(); if (p) await savePoster(p); };
       $('#pSite', root).onclick = (e) => withBusy(e.currentTarget, async () => savePoster(await findPosterOnSite(s)));
       $('#pLinkToggle', root).onclick = () => { $('#pLinkRow', root).classList.toggle('hidden'); $('#pLink', root).focus(); };
       $('#pLinkGo', root).onclick = (e) => withBusy(e.currentTarget, async () => {
         const url = $('#pLink', root).value.trim();
-        if (!/^https?:\/\//i.test(url)) throw new Error('Geçerli bir resim linki yapıştır');
+        if (!/^https?:\/\//i.test(url)) throw new Error('Paste a valid image link');
         await savePoster(await imageFromUrl(url, chapterUrl(s)));
       });
       const rm = $('#pRemove', root);
-      if (rm) rm.onclick = async () => { await Posters.remove(s); persist(); refreshPoster(); rm.remove(); toast('Poster kaldırıldı'); };
+      if (rm) rm.onclick = async () => { await Posters.remove(s); persist(); refreshPoster(); rm.remove(); toast('Poster removed'); };
 
       // --- chapter ---
       const chEl = $('#eCh', root);
       const preview = () => {
         const ch = C.normalizeChapter(chEl.value);
         const box = $('#ePreview', root);
-        if (!ch) { box.className = 'detect warn'; box.innerHTML = 'Geçerli bir chapter no yaz (ör. 75 ya da 75.5).'; return; }
+        if (!ch) { box.className = 'detect warn'; box.innerHTML = 'Enter a valid chapter number (e.g. 75 or 75.5).'; return; }
         const url = manual ? $('#eManual', root).value.trim() : C.buildUrl(s.template, ch);
         box.className = 'detect';
-        box.innerHTML = url ? `Açılacak link: <code>${esc(url)}</code>` : 'Link yok';
+        box.innerHTML = url ? `Opens: <code>${esc(url)}</code>` : 'No link';
       };
       chEl.addEventListener('input', preview);
       if (manual) $('#eManual', root).addEventListener('input', preview);
@@ -629,7 +629,7 @@
       const starsEl = $('#rStars', root);
       const drawRating = () => {
         $('.s-on', starsEl).style.width = (st.rating / 5) * 100 + '%';
-        $('#rVal', root).textContent = st.rating ? fmtRating(st.rating) + ' / 5' : 'Puan yok';
+        $('#rVal', root).textContent = st.rating ? fmtRating(st.rating) + ' / 5' : 'Not rated';
         starsEl.setAttribute('aria-valuenow', st.rating);
       };
       const rateAt = (clientX) => {
@@ -650,8 +650,8 @@
       const collect = () => {
         const ch = C.normalizeChapter(chEl.value);
         const name = $('#eName', root).value.trim();
-        if (!ch) { toast('Geçerli bir chapter no yaz'); return null; }
-        if (!name) { toast('Seri adı boş olamaz'); return null; }
+        if (!ch) { toast('Enter a valid chapter number'); return null; }
+        if (!name) { toast('Series name can’t be empty'); return null; }
         const patch = { name, chapter: ch, ...st };
         if (ch !== s.chapter) patch.readAt = Date.now();
         if (manual) patch.url = $('#eManual', root).value.trim();
@@ -675,10 +675,10 @@
       const d = wireDetect(root, '#nUrl', '#nCh', '#nDetect');
       $('#nSave', root).onclick = () => {
         const r = d.get();
-        if (!r) return toast('Yeni link ve chapter no gerekli');
+        if (!r) return toast('A new link and chapter number are required');
         patchSeries(s.id, { template: r.template, url: r.url, chapter: r.chapter });
         closeSheet();
-        toast(r.template ? 'Link güncellendi' : 'Link kaydedildi (bu sitede otomatik bulunamıyor)');
+        toast(r.template ? 'Link updated' : 'Link saved (can’t be built automatically for this site)');
       };
 
       $('#eDelete', root).onclick = () => {
@@ -690,9 +690,9 @@
         render();
         // Poster file is kept until the undo window passes.
         const t = setTimeout(() => { if (!series.includes(removed) && removed.poster) Posters.remove(removed); }, 6000);
-        toast(`${removed.name} silindi`, () => { clearTimeout(t); series.splice(idx, 0, removed); persist(); render(); });
+        toast(`${removed.name} deleted`, () => { clearTimeout(t); series.splice(idx, 0, removed); persist(); render(); });
       };
-    }, '<button class="btn ghost" id="eOpen">Chapterı aç</button><button class="btn primary" id="eSave">Kaydet</button>');
+    }, '<button class="btn ghost" id="eOpen">Open chapter</button><button class="btn primary" id="eSave">Save</button>');
   }
 
   function sitesSheet() {
@@ -705,22 +705,22 @@
     }
     const hosts = [...groups.keys()].sort((a, b) => C.siteName(a).localeCompare(C.siteName(b)) || a.localeCompare(b));
     openSheet(`
-      <h2>Siteler</h2>
-      <p class="hint">Bir site adres değiştirdiğinde (ör. <code>w56.</code> → <code>w58.</code> ya da <code>.com</code> → <code>.org</code>) buradan bir kerede tüm serilerini taşı. Linklerin geri kalanı aynı kalır.</p>
-      ${hosts.length === 0 ? '<p class="hint">Henüz site yok.</p>' : hosts.map((h, i) => `
+      <h2>Sites</h2>
+      <p class="hint">When a site changes its address (e.g. <code>w56.</code> → <code>w58.</code> or <code>.com</code> → <code>.org</code>), move all its series here in one go. The rest of each link stays the same.</p>
+      ${hosts.length === 0 ? '<p class="hint">No sites yet.</p>' : hosts.map((h, i) => `
         <div class="site" data-host="${esc(h)}">
           <div class="site-head">
             <div><div class="name">${esc(C.siteName(h))}</div>${C.siteName(h) !== h ? `<div class="host">${esc(h)}</div>` : ''}</div>
-            <span class="count">${groups.get(h).length} seri</span>
-            <button class="small-btn" data-toggle="${i}">Adresi değiştir</button>
+            <span class="count">${groups.get(h).length} series</span>
+            <button class="small-btn" data-toggle="${i}">Change address</button>
           </div>
           <div class="change hidden" id="chg${i}">
-            <div class="field"><input inputmode="url" placeholder="Yeni adres ya da o siteden bir link" autocomplete="off" data-input="${i}"></div>
+            <div class="field"><input inputmode="url" placeholder="New address or any link from the site" autocomplete="off" data-input="${i}"></div>
             <div class="detect hidden" data-prev="${i}"></div>
-            <button class="btn primary" data-apply="${i}">Taşı</button>
+            <button class="btn primary" data-apply="${i}">Move</button>
           </div>
         </div>`).join('')}
-      <button class="btn ghost" data-close>Kapat</button>`, (root) => {
+      <button class="btn ghost" data-close>Close</button>`, (root) => {
       root.querySelectorAll('[data-toggle]').forEach((b) => (b.onclick = () => {
         const box = $('#chg' + b.dataset.toggle, root);
         box.classList.toggle('hidden');
@@ -733,13 +733,13 @@
         const prev = $(`[data-prev="${i}"]`, root);
         prev.className = 'detect' + (origin ? ' ok' : ' warn');
         prev.innerHTML = origin
-          ? `Örnek: <code>${esc(C.replaceOrigin(chapterUrl(sample) || '', origin))}</code>`
-          : 'Adres anlaşılmadı. Örnek: <code>w58.blue-lock-manga.com</code>';
+          ? `Example: <code>${esc(C.replaceOrigin(chapterUrl(sample) || '', origin))}</code>`
+          : 'Couldn’t read that address. Example: <code>w58.blue-lock-manga.com</code>';
       }));
       root.querySelectorAll('[data-apply]').forEach((b) => (b.onclick = () => {
         const i = Number(b.dataset.apply);
         const origin = C.toOrigin($(`[data-input="${i}"]`, root).value);
-        if (!origin) return toast('Yeni adresi yaz');
+        if (!origin) return toast('Enter the new address');
         const list = groups.get(hosts[i]);
         for (const s of list) {
           if (s.template) s.template = { ...s.template, prefix: C.replaceOrigin(s.template.prefix, origin) };
@@ -748,16 +748,16 @@
         persist();
         closeSheet();
         render();
-        toast(`${list.length} seri ${origin.replace(/^https?:\/\//, '')} adresine taşındı`);
+        toast(`Moved ${list.length} series to ${origin.replace(/^https?:\/\//, '')}`);
       }));
     });
   }
 
   function menuSheet() {
     openSheet(`
-      <h2>Menü</h2>
-      <button class="menu-item" id="mSites"><span class="ic">🌐</span><span><b>Siteler</b><small>Adresi değişen siteyi topluca taşı</small></span></button>
-      <button class="menu-item" id="mUpdate"><span class="ic">${update ? '✨' : '🔄'}</span><span><b>${update ? `Yeni sürüm: ${esc(update.tag)}` : 'Güncellemeleri denetle'}</b><small>${update ? 'İndirip kurmak için dokun' : 'Yeni sürüm var mı bak'}</small></span></button>
+      <h2>Menu</h2>
+      <button class="menu-item" id="mSites"><span class="ic">🌐</span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
+      <button class="menu-item" id="mUpdate"><span class="ic">${update ? '✨' : '🔄'}</span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
       $('#mUpdate', root).onclick = () => {
@@ -772,7 +772,7 @@
   // Only runs when the user taps the update button; never on its own.
   let checking = false;
   async function checkUpdate(manual) {
-    if (!(isNative && Plugins.App)) { if (manual) toast('Güncelleme telefondaki uygulamada çalışır'); return; }
+    if (!(isNative && Plugins.App)) { if (manual) toast('Updates work in the phone app'); return; }
     if (checking) return;
     checking = true;
     $('#updBtn').classList.add('busy');
@@ -791,10 +791,10 @@
       } else {
         update = null;
         showUpdateBar();
-        if (manual) toast(`Güncelsin (${appVersion})`);
+        if (manual) toast(`You’re up to date (${appVersion})`);
       }
     } catch (e) {
-      if (manual) toast('Güncelleme kontrol edilemedi: ' + e.message);
+      if (manual) toast('Couldn’t check for updates: ' + e.message);
     } finally {
       checking = false;
       $('#updBtn').classList.remove('busy');
@@ -807,10 +807,10 @@
     if (!update) return bar.classList.add('hidden');
     bar.classList.remove('hidden');
     if (progress == null) {
-      bar.innerHTML = `<div class="txt"><b>✨ Yeni sürüm hazır</b>${esc(update.tag)} · listen silinmez</div><button type="button" id="upGo">Güncelle</button>`;
+      bar.innerHTML = `<div class="txt"><b>✨ New version ready</b>${esc(update.tag)} · your list is kept</div><button type="button" id="upGo">Update</button>`;
       $('#upGo').onclick = installUpdate;
     } else {
-      bar.innerHTML = `<div class="txt"><b>İndiriliyor… %${progress}</b><div class="bar"><i style="width:${progress}%"></i></div></div>`;
+      bar.innerHTML = `<div class="txt"><b>Downloading… ${progress}%</b><div class="bar"><i style="width:${progress}%"></i></div></div>`;
     }
   }
 
@@ -824,10 +824,10 @@
       showUpdateBar(0);
       listener = await Plugins.ApkUpdater.addListener('progress', (p) => showUpdateBar(p.percent));
       const r = await Plugins.ApkUpdater.install({ url: update.url });
-      if (r.status === 'permission') toast('MangaTracker’a “uygulama yükleme” izni ver, sonra tekrar Güncelle’ye bas');
+      if (r.status === 'permission') toast('Allow MangaTracker to install apps, then tap Update again');
       showUpdateBar();
     } catch (e) {
-      toast(e.message || 'Güncelleme indirilemedi');
+      toast(e.message || 'Couldn’t download the update');
       showUpdateBar();
     } finally {
       installing = false;

@@ -26,7 +26,7 @@ public class ApkUpdaterPlugin extends Plugin {
     public void install(PluginCall call) {
         String url = call.getString("url");
         if (url == null || !url.startsWith("https://")) {
-            call.reject("Geçersiz indirme linki");
+            call.reject("Invalid download link");
             return;
         }
         Context ctx = getContext();
@@ -44,7 +44,7 @@ public class ApkUpdaterPlugin extends Plugin {
         new Thread(() -> {
             try {
                 File dir = new File(ctx.getCacheDir(), "updates");
-                if (!dir.exists() && !dir.mkdirs()) throw new IOException("klasör oluşturulamadı");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("could not create folder");
                 File out = new File(dir, "MangaTracker.apk");
 
                 HttpURLConnection conn = open(url);
@@ -81,7 +81,7 @@ public class ApkUpdaterPlugin extends Plugin {
                 r.put("status", "installing");
                 call.resolve(r);
             } catch (Exception e) {
-                call.reject("İndirme başarısız: " + e.getMessage());
+                call.reject("Download failed: " + e.getMessage());
             }
         }).start();
     }
@@ -99,7 +99,7 @@ public class ApkUpdaterPlugin extends Plugin {
             if (code >= 300 && code < 400) {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
-                if (loc == null) throw new IOException("yönlendirme hatası");
+                if (loc == null) throw new IOException("bad redirect");
                 current = new URL(new URL(current), loc).toString();
                 continue;
             }
@@ -109,6 +109,6 @@ public class ApkUpdaterPlugin extends Plugin {
             }
             return c;
         }
-        throw new IOException("çok fazla yönlendirme");
+        throw new IOException("too many redirects");
     }
 }
