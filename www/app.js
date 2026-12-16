@@ -13,14 +13,22 @@
     { id: 'onhold', label: 'Beklemede' },
     { id: 'completed', label: 'Bitti' },
     { id: 'dropped', label: 'Bıraktım' },
+    { id: 'disliked', label: 'Beğenmedim' },
   ];
   const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[0]).label;
+  const TYPES = [{ id: 'manga', label: 'Manga' }, { id: 'manhwa', label: 'Manhwa' }];
+  const typeOf = (s) => s.type || 'manga';
+  const typeLabel = (id) => (TYPES.find((t) => t.id === id) || TYPES[0]).label;
+  const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const DAY_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  const DAY_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 
   const pref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (_) { return d; } };
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 
   let series = [];
   let filter = 'all';
+  let typeFilter = pref('type', 'all');
   let query = '';
   let sort = pref('sort', 'updated');
   let view = pref('view', 'grid');
@@ -98,6 +106,35 @@
     return s.url || null;
   }
   const hostOfSeries = (s) => C.hostOf(s.template ? s.template.prefix : s.url);
+
+  // Last time the user opened / advanced this series.
+  const readTime = (s) => s.readAt || s.updatedAt || 0;
+  const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  function relTime(ts) {
+    if (!ts) return 'hiç';
+    const day = new Date(ts); day.setHours(0, 0, 0, 0);
+    const days = Math.round((startOfToday() - day.getTime()) / 864e5);
+    if (days <= 0) return 'bugün';
+    if (days === 1) return 'dün';
+    if (days < 7) return days + ' gün önce';
+    if (days < 30) return Math.floor(days / 7) + ' hafta önce';
+    if (days < 365) return Math.floor(days / 30) + ' ay önce';
+    return Math.floor(days / 365) + ' yıl önce';
+  }
+  const fullDate = (ts) => (ts ? new Date(ts).toLocaleString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+  // Release day is today and the user has not read it yet today -> float to the top.
+  function isToday(s) {
+    if (s.releaseDay == null || s.hiatus) return false;
+    if (s.status !== 'reading' && s.status !== 'onhold') return false;
+    if (new Date().getDay() !== s.releaseDay) return false;
+    return readTime(s) < startOfToday();
+  }
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.83 5.74 6.33.92-4.58 4.46 1.08 6.3L12 17.25l-5.66 2.97 1.08-6.3L2.84 9.46l6.33-.92z"/></svg>';
+  function starsHtml(r, cls = '') {
+    const pct = (Math.max(0, Math.min(5, r || 0)) / 5) * 100;
+    return `<span class="stars ${cls}"><span class="s-off">${STAR.repeat(5)}</span><span class="s-on" style="width:${pct}%">${STAR.repeat(5)}</span></span>`;
+  }
+  const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r)).replace('.', ',');
 
   function posterHtml(s) {
     const src = posterSrc.get(s.id);
@@ -193,17 +230,26 @@
   // ---------- list ----------
   function visible() {
     const q = query.trim().toLocaleLowerCase('tr');
-    const list = series.filter((s) => (filter === 'all' || s.status === filter) &&
+    const list = series.filter((s) => (typeFilter === 'all' || typeOf(s) === typeFilter) &&
+      (filter === 'all' || s.status === filter) &&
       (!q || s.name.toLocaleLowerCase('tr').includes(q) || hostOfSeries(s).includes(q)));
-    if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-    else list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const byName = (a, b) => a.name.localeCompare(b.name, 'tr');
+    const cmp = sort === 'name' ? byName
+      : sort === 'rating' ? (a, b) => (b.rating || 0) - (a.rating || 0) || byName(a, b)
+      : (a, b) => readTime(b) - readTime(a);
+    list.sort((a, b) => (isToday(b) - isToday(a)) || cmp(a, b));
     return list;
   }
 
   function renderFilters() {
-    const counts = { all: series.length };
-    STATUSES.forEach((st) => (counts[st.id] = series.filter((s) => s.status === st.id).length));
-    $('#filters').innerHTML = [{ id: 'all', label: 'Tümü' }, ...STATUSES]
+    $('#typeSeg').innerHTML = [{ id: 'all', label: 'Tümü' }, ...TYPES].map((t) => {
+      const n = t.id === 'all' ? series.length : series.filter((s) => typeOf(s) === t.id).length;
+      return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}">${t.label}<b>${n}</b></button>`;
+    }).join('');
+    const inType = series.filter((s) => typeFilter === 'all' || typeOf(s) === typeFilter);
+    const counts = { all: inType.length };
+    STATUSES.forEach((st) => (counts[st.id] = inType.filter((s) => s.status === st.id).length));
+    $('#filters').innerHTML = [{ id: 'all', label: 'Hepsi' }, ...STATUSES]
       .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
       .join('');
   }
@@ -212,29 +258,47 @@
   const ICON_LIST = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="4.5" width="5" height="6" rx="1.5"/><rect x="4" y="13.5" width="5" height="6" rx="1.5"/><path d="M12 6.5h8M12 9h5M12 15.5h8M12 18h5"/></svg>';
   const ICON_DOTS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
+  function flagsHtml(s, today) {
+    return (today ? '<span class="flag today">🔥 Bugün</span>' : '') +
+      (s.hiatus ? '<span class="flag hiatus">⏸ Hiatus</span>' : '') +
+      (s.caughtUp ? '<span class="flag caught">✓ Güncel</span>' : '');
+  }
+
   function itemHtml(s, i, animate) {
-    const anim = animate ? ` enter" style="--i:${Math.min(i, 14)}` : '';
+    const today = isToday(s);
+    const cls = (today ? ' is-today' : '') + (animate ? ' enter' : '');
+    const style = animate ? ` style="--i:${Math.min(i, 14)}"` : '';
     const bump = s.id === bumpId ? ' class="bump"' : '';
     const site = esc(C.siteName(hostOfSeries(s)) || 'link yok');
+    const flags = flagsHtml(s, today);
+    const day = s.releaseDay != null ? DAY_SHORT[s.releaseDay] : '';
+    const rating = s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '';
     if (view === 'grid') {
-      return `<article class="tile${anim}" data-id="${s.id}">
+      return `<article class="tile${cls}"${style} data-id="${s.id}">
         <button class="tile-main" data-act="open" aria-label="${esc(s.name)} chapter ${esc(s.chapter)} aç">
           ${posterHtml(s)}
           <span class="shade"></span>
           <span class="chpill">Ch. <b${bump}>${esc(s.chapter)}</b></span>
-          <span class="sdot ${s.status}" title="${statusLabel(s.status)}"></span>
-          <span class="tinfo"><span class="title">${esc(s.name)}</span><span class="meta">${site}${s.template ? '' : ' · link elle'}</span></span>
+          ${flags ? `<span class="tflags">${flags}</span>` : ''}
+          <span class="tinfo">
+            <span class="ttype"><i class="sdot ${s.status}"></i>${typeLabel(typeOf(s))} · ${statusLabel(s.status)}</span>
+            <span class="title">${esc(s.name)}</span>
+            ${rating}
+            <span class="meta">📖 ${relTime(readTime(s))}${day ? ` · 📅 ${day}` : ''}</span>
+          </span>
         </button>
         <button class="tinc" data-act="inc" aria-label="Sonraki chapter">+1</button>
         <button class="tmore" data-act="edit" aria-label="Düzenle">${ICON_DOTS}</button>
       </article>`;
     }
-    return `<article class="card${anim}" data-id="${s.id}">
+    return `<article class="card${cls}"${style} data-id="${s.id}">
       <button class="card-main" data-act="open" aria-label="${esc(s.name)} chapter ${esc(s.chapter)} aç">
         ${posterHtml(s)}
         <span class="info">
           <span class="title">${esc(s.name)}</span>
-          <span class="meta"><span>${site}</span><span class="badge ${s.status}">${statusLabel(s.status)}</span>${s.template ? '' : '<span class="badge manual">link elle</span>'}</span>
+          <span class="meta"><span>${site}</span><span class="badge ${s.status}">${statusLabel(s.status)}</span><span class="badge type">${typeLabel(typeOf(s))}</span>${s.template ? '' : '<span class="badge manual">link elle</span>'}</span>
+          <span class="meta">${rating}<span>📖 ${relTime(readTime(s))}</span>${day ? `<span>📅 ${day}</span>` : ''}</span>
+          ${flags ? `<span class="flags">${flags}</span>` : ''}
         </span>
       </button>
       <div class="card-side">
@@ -275,21 +339,22 @@
   }
 
   function increment(s) {
-    const before = { chapter: s.chapter, updatedAt: s.updatedAt };
+    const before = { chapter: s.chapter, updatedAt: s.updatedAt, readAt: s.readAt };
     const next = C.nextChapter(s.chapter);
     bumpId = s.id;
-    patchSeries(s.id, { chapter: next });
+    patchSeries(s.id, { chapter: next, readAt: Date.now() });
     if (navigator.vibrate) navigator.vibrate(12);
     const note = s.template ? '' : ' · linki düzenle’den güncelle';
     toast(`${s.name}: chapter ${next}${note}`, () => patchSeries(s.id, before, { touch: false }));
   }
 
   // ---------- sheet ----------
-  function openSheet(html, onMount) {
+  function openSheet(html, onMount, foot) {
     const wrap = $('#sheetWrap');
     wrap.classList.remove('closing');
-    $('#sheet').innerHTML = '<div class="grab"></div>' + html;
-    $('#sheet').scrollTop = 0;
+    $('#sheet').innerHTML = '<div class="grab"></div><div class="sheet-body">' + html + '</div>' +
+      (foot ? `<div class="sheet-foot">${foot}</div>` : '');
+    $('#sheet .sheet-body').scrollTop = 0;
     wrap.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
     if (onMount) onMount($('#sheet'));
@@ -386,6 +451,9 @@
           <button type="button" class="small-btn" id="aPick">🖼️ Poster seç (opsiyonel)</button>
         </div>
       </div>
+      <div class="field"><label>Tür</label>
+        <div class="seg two" id="aType">${TYPES.map((t, i) => `<button type="button" data-t="${t.id}" class="${(typeFilter === 'all' ? i === 0 : typeFilter === t.id) ? 'on' : ''}">${t.label}</button>`).join('')}</div>
+      </div>
       <div class="field"><label for="fUrl">Bir chapterın linki</label><input id="fUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
       <div class="field"><label for="fCh">Bu linkteki chapter no</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
       <div class="detect hidden" id="fDetect"></div>
@@ -399,6 +467,11 @@
         $('#aPoster', root).innerHTML = `<div class="poster" style="--h:${hue(name)}">${pendingPoster ? `<img src="${pendingPoster}" alt="">` : `<span class="ini">${esc(initials(name) || '+')}</span>`}</div>`;
       };
       nameInput.addEventListener('input', drawPoster);
+      let type = typeFilter === 'all' ? 'manga' : typeFilter;
+      root.querySelectorAll('#aType [data-t]').forEach((b) => (b.onclick = () => {
+        type = b.dataset.t;
+        root.querySelectorAll('#aType [data-t]').forEach((x) => x.classList.toggle('on', x === b));
+      }));
       $('#aPick', root).onclick = async () => { const p = await pickImage(); if (p) { pendingPoster = p; drawPoster(); } };
       // Pasting a link fills the chapter number when it is obvious.
       urlInput.addEventListener('input', () => {
@@ -413,11 +486,12 @@
         if (!name) return toast('Seri adını yaz');
         if (!r) return toast('Link ve chapter no gerekli');
         const now = Date.now();
-        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: 'reading', poster: 0, createdAt: now, updatedAt: now };
+        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
         if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Poster kaydedilemedi'); } }
         series.push(s);
         persist();
         if (filter !== 'all' && filter !== 'reading') filter = 'all';
+        if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
         render({ animate: true });
         toast(`${name} rafa eklendi`);
@@ -430,6 +504,14 @@
     const s = series.find((x) => x.id === id);
     if (!s) return;
     const manual = !s.template;
+    const st = {
+      status: s.status,
+      type: typeOf(s),
+      rating: s.rating || 0,
+      hiatus: !!s.hiatus,
+      caughtUp: !!s.caughtUp,
+      releaseDay: s.releaseDay == null ? null : s.releaseDay,
+    };
     openSheet(`
       <div class="poster-edit">
         <div id="ePosterBox">${posterHtml(s)}</div>
@@ -448,12 +530,37 @@
         <div class="stepper"><button type="button" id="eMinus" aria-label="Bir azalt">−</button><input id="eCh" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Bir artır">+</button></div>
       </div>
       ${manual ? `<div class="field"><label for="eManual">Bu chapterın linki (bu sitede otomatik bulunamıyor)</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
-      <div class="field"><label>Durum</label>
-        <div class="seg">${STATUSES.map((st) => `<button type="button" data-status="${st.id}" class="${s.status === st.id ? 'on' : ''}">${st.label}</button>`).join('')}</div>
-      </div>
-      <div class="field"><label for="eName">Seri adı</label><input id="eName" value="${esc(s.name)}" autocomplete="off"></div>
       <div class="detect" id="ePreview"></div>
-      <div class="row-btns"><button class="btn ghost" id="eOpen">Chapterı aç</button><button class="btn primary" id="eSave">Kaydet</button></div>
+      <p class="hint">📖 Son okuma: <b>${esc(fullDate(readTime(s)))}</b> (${relTime(readTime(s))})</p>
+
+      <h3>Durum</h3>
+      <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
+
+      <h3>Tür</h3>
+      <div class="seg two" id="eType">${TYPES.map((t) => `<button type="button" data-v="${t.id}" class="${st.type === t.id ? 'on' : ''}">${t.label}</button>`).join('')}</div>
+
+      <h3>Puanım</h3>
+      <div class="rate">
+        <div class="rate-stars" id="rStars" role="slider" aria-label="Puan" aria-valuemin="0" aria-valuemax="5">${starsHtml(st.rating, 'lg')}</div>
+        <span class="rate-val" id="rVal"></span>
+        <button type="button" class="small-btn" id="rClear">Sıfırla</button>
+      </div>
+
+      <h3>Etiketler</h3>
+      <div class="toggles">
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">⏸</span><span><b>Hiatus</b><small>Seri ara verdi</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Güncelim</b><small>Çıkan son chapterdayım</small></span><i class="sw"></i></button>
+      </div>
+
+      <h3>Yeni chapter günü</h3>
+      <p class="hint">Opsiyonel. Seçtiğin gün bu seri en üste çıkar ve 🔥 Bugün etiketi alır; o gün okuyunca etiket kalkar.</p>
+      <div class="days" id="eDays">
+        ${DAY_ORDER.map((d) => `<button type="button" data-d="${d}" class="${st.releaseDay === d ? 'on' : ''}">${DAY_SHORT[d]}</button>`).join('')}
+        <button type="button" data-d="" class="${st.releaseDay == null ? 'on' : ''}">Yok</button>
+      </div>
+
+      <h3>Seri adı</h3>
+      <div class="field"><input id="eName" value="${esc(s.name)}" autocomplete="off"></div>
 
       <h3>Linki güncelle</h3>
       <p class="hint">Site adres değiştirdiyse ya da seriyi başka sitede okumaya başladıysan: yeni siteden herhangi bir chapter linki yapıştır ve numarasını yaz.</p>
@@ -483,8 +590,7 @@
       const rm = $('#pRemove', root);
       if (rm) rm.onclick = async () => { await Posters.remove(s); persist(); refreshPoster(); rm.remove(); toast('Poster kaldırıldı'); };
 
-      // --- reading ---
-      let status = s.status;
+      // --- chapter ---
       const chEl = $('#eCh', root);
       const preview = () => {
         const ch = C.normalizeChapter(chEl.value);
@@ -498,18 +604,56 @@
       if (manual) $('#eManual', root).addEventListener('input', preview);
       $('#eMinus', root).onclick = () => { chEl.value = C.prevChapter(chEl.value) ?? chEl.value; preview(); };
       $('#ePlus', root).onclick = () => { chEl.value = C.nextChapter(chEl.value) ?? chEl.value; preview(); };
-      root.querySelectorAll('[data-status]').forEach((b) => (b.onclick = () => {
-        status = b.dataset.status;
-        root.querySelectorAll('[data-status]').forEach((x) => x.classList.toggle('on', x === b));
-      }));
       preview();
 
+      // --- single-choice groups ---
+      const group = (sel, attr, key, parse = (v) => v) => {
+        root.querySelectorAll(`${sel} [${attr}]`).forEach((b) => (b.onclick = () => {
+          st[key] = parse(b.getAttribute(attr));
+          root.querySelectorAll(`${sel} [${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
+        }));
+      };
+      group('#eStatus', 'data-v', 'status');
+      group('#eType', 'data-v', 'type');
+      group('#eDays', 'data-d', 'releaseDay', (v) => (v === '' ? null : Number(v)));
+
+      // --- toggles ---
+      const toggle = (sel, key) => {
+        const b = $(sel, root);
+        b.onclick = () => { st[key] = !st[key]; b.classList.toggle('on', st[key]); };
+      };
+      toggle('#tHiatus', 'hiatus');
+      toggle('#tCaught', 'caughtUp');
+
+      // --- stars: tap or drag, half steps ---
+      const starsEl = $('#rStars', root);
+      const drawRating = () => {
+        $('.s-on', starsEl).style.width = (st.rating / 5) * 100 + '%';
+        $('#rVal', root).textContent = st.rating ? fmtRating(st.rating) + ' / 5' : 'Puan yok';
+        starsEl.setAttribute('aria-valuenow', st.rating);
+      };
+      const rateAt = (clientX) => {
+        const r = starsEl.getBoundingClientRect();
+        const v = Math.ceil(((clientX - r.left) / r.width) * 10) / 2;
+        st.rating = Math.max(0.5, Math.min(5, v));
+        drawRating();
+      };
+      let dragging = false;
+      starsEl.addEventListener('pointerdown', (e) => { dragging = true; starsEl.setPointerCapture(e.pointerId); rateAt(e.clientX); });
+      starsEl.addEventListener('pointermove', (e) => { if (dragging) rateAt(e.clientX); });
+      starsEl.addEventListener('pointerup', () => { dragging = false; if (navigator.vibrate) navigator.vibrate(8); });
+      starsEl.addEventListener('pointercancel', () => { dragging = false; });
+      $('#rClear', root).onclick = () => { st.rating = 0; drawRating(); };
+      drawRating();
+
+      // --- save / open ---
       const collect = () => {
         const ch = C.normalizeChapter(chEl.value);
         const name = $('#eName', root).value.trim();
         if (!ch) { toast('Geçerli bir chapter no yaz'); return null; }
         if (!name) { toast('Seri adı boş olamaz'); return null; }
-        const patch = { name, chapter: ch, status };
+        const patch = { name, chapter: ch, ...st };
+        if (ch !== s.chapter) patch.readAt = Date.now();
         if (manual) patch.url = $('#eManual', root).value.trim();
         return patch;
       };
@@ -523,7 +667,7 @@
       $('#eOpen', root).onclick = () => {
         const patch = collect();
         if (!patch) return;
-        patchSeries(s.id, patch);
+        patchSeries(s.id, { ...patch, readAt: Date.now() });
         closeSheet();
         openUrl(chapterUrl(s));
       };
@@ -548,7 +692,7 @@
         const t = setTimeout(() => { if (!series.includes(removed) && removed.poster) Posters.remove(removed); }, 6000);
         toast(`${removed.name} silindi`, () => { clearTimeout(t); series.splice(idx, 0, removed); persist(); render(); });
       };
-    });
+    }, '<button class="btn ghost" id="eOpen">Chapterı aç</button><button class="btn primary" id="eSave">Kaydet</button>');
   }
 
   function sitesSheet() {
@@ -699,7 +843,7 @@
     const s = series.find((x) => x.id === id);
     if (!s) return;
     if (btn.dataset.act === 'open') {
-      patchSeries(s.id, {});
+      patchSeries(s.id, { readAt: Date.now() });
       openUrl(chapterUrl(s));
     } else if (btn.dataset.act === 'inc') increment(s);
     else if (btn.dataset.act === 'edit') editSheet(id);
@@ -708,6 +852,13 @@
     const b = e.target.closest('[data-filter]');
     if (!b || b.dataset.filter === filter) return;
     filter = b.dataset.filter;
+    render({ animate: true });
+  });
+  $('#typeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-type]');
+    if (!b || b.dataset.type === typeFilter) return;
+    typeFilter = b.dataset.type;
+    setPref('type', typeFilter);
     render({ animate: true });
   });
   $('#search').addEventListener('input', (e) => { query = e.target.value; render(); });
