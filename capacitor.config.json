@@ -1,6 +1,6 @@
 {
   "appId": "app.mangatakip",
-  "appName": "Manga Takip",
+  "appName": "MangaTracker",
   "webDir": "www",
   "android": {
     "backgroundColor": "#121216"

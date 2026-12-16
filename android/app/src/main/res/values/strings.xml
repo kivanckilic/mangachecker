@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Manga Takip</string>
-    <string name="title_activity_main">Manga Takip</string>
+    <string name="app_name">MangaTracker</string>
+    <string name="title_activity_main">MangaTracker</string>
     <string name="package_name">app.mangatakip</string>
     <string name="custom_url_scheme">app.mangatakip</string>
 </resources>
