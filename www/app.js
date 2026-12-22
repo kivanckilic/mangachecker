@@ -18,7 +18,6 @@
   const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[0]).label;
   const TYPES = [{ id: 'manga', label: 'Manga' }, { id: 'manhwa', label: 'Manhwa' }];
   const typeOf = (s) => s.type || 'manga';
-  const typeLabel = (id) => (TYPES.find((t) => t.id === id) || TYPES[0]).label;
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
   const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -31,8 +30,9 @@
   let typeFilter = pref('type', 'all');
   let query = '';
   let sort = pref('sort', 'updated');
-  let view = pref('view', 'grid');
-  let bumpId = null;
+  let view = pref('look', 'panels'); // panels | grid | list
+  let dayFilter = null;
+  let searching = false;
   let update = null; // { tag, url }
   let appVersion = '';
 
@@ -56,7 +56,7 @@
       else localStorage.setItem(STORE_KEY, raw);
     },
   };
-  const persist = () => Store.save(series).catch((e) => toast('Kaydedilemedi: ' + e.message));
+  const persist = () => Store.save(series).catch((e) => toast('Couldn’t save: ' + e.message));
 
   // Posters live as files (not in the list) so saving +1 stays fast.
   const posterSrc = new Map();
@@ -98,7 +98,9 @@
   const $ = (sel, el = document) => el.querySelector(sel);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const hue = (name) => [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7);
+  const hash = (name) => [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 9973, 7);
+  // Covers without a poster stay inside the app's orange-to-magenta range.
+  const hue = (name) => 312 + (hash(name) % 76);
   const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
 
   function chapterUrl(s, ch = s.chapter) {
@@ -134,11 +136,39 @@
     const pct = (Math.max(0, Math.min(5, r || 0)) / 5) * 100;
     return `<span class="stars ${cls}"><span class="s-off">${STAR.repeat(5)}</span><span class="s-on" style="width:${pct}%">${STAR.repeat(5)}</span></span>`;
   }
-  const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r)).replace('.', ',');
+  const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r));
 
+  // ---------- drawn chapter numerals ----------
+  // Stroke paths on a 100-unit tall grid: [width, path].
+  const GLYPHS = {
+    0: [62, 'M22 11H40L51 22V78L40 89H22L11 78V22Z'],
+    1: [38, 'M2 29L27 14V100'],
+    2: [62, 'M11 37V22L22 11H40L51 22V41L13 76V89H62'],
+    3: [60, 'M3 11H38L49 22V39L38 50H18M38 50L49 61V78L38 89H3'],
+    4: [64, 'M44 100V8L11 56V70H64'],
+    5: [61, 'M57 11H13V44H39L50 55V78L39 89H3'],
+    6: [62, 'M53 11H22L11 22V78L22 89H40L51 78V56L40 45H11'],
+    7: [57, 'M2 11H45V25L21 100'],
+    8: [62, 'M22 11H40L51 22V38L40 49H22L11 38V22ZM22 49L11 60V78L22 89H40L51 78V60L40 49'],
+    9: [62, 'M9 89H40L51 78V22L40 11H22L11 22V44L22 55H51'],
+    '.': [22, 'M11 100V78'],
+  };
+  function numHtml(ch, cls = '') {
+    const t = String(ch);
+    return `<span class="num ${cls}" style="--len:${t.length}" aria-hidden="true">${[...t].map((c) => {
+      const g = GLYPHS[c];
+      return g ? `<svg viewBox="0 0 ${g[0]} 100"><path d="${g[1]}"/></svg>` : '';
+    }).join('')}</span>`;
+  }
+
+  // Full-bleed artwork: the poster, or an inked manga texture.
+  function artHtml(s) {
+    const src = posterSrc.get(s.id);
+    return `<span class="art-bg ${src ? '' : 'p' + (hash(s.name) % 3)}" style="--h:${hue(s.name)}">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
+  }
   function posterHtml(s) {
     const src = posterSrc.get(s.id);
-    return `<div class="poster" style="--h:${hue(s.name)}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : `<span class="ini">${esc(initials(s.name))}</span>`}</div>`;
+    return `<div class="poster">${artHtml(s)}${src ? '' : `<span class="ini">${esc(initials(s.name))}</span>`}</div>`;
   }
 
   async function openUrl(url) {
@@ -160,7 +190,7 @@
   }
   async function toPoster(src) {
     const im = await loadImage(src);
-    const W = 360, H = 540;
+    const W = 640, H = 960;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const k = Math.max(W / im.naturalWidth, H / im.naturalHeight);
@@ -228,10 +258,12 @@
   function hideToast() { $('#toast').classList.add('hidden'); }
 
   // ---------- list ----------
+  const inType = (s) => typeFilter === 'all' || typeOf(s) === typeFilter;
   function visible() {
     const q = query.trim().toLowerCase();
-    const list = series.filter((s) => (typeFilter === 'all' || typeOf(s) === typeFilter) &&
+    const list = series.filter((s) => inType(s) &&
       (filter === 'all' || s.status === filter) &&
+      (dayFilter == null || s.releaseDay === dayFilter) &&
       (!q || s.name.toLowerCase().includes(q) || hostOfSeries(s).includes(q)));
     const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
     const cmp = sort === 'name' ? byName
@@ -240,118 +272,254 @@
     list.sort((a, b) => (isToday(b) - isToday(a)) || cmp(a, b));
     return list;
   }
+  // The series on the splash panel: out today, else the last one read that still has chapters waiting.
+  function featured(list) {
+    if (sort !== 'updated' || query || searching || dayFilter != null) return null;
+    const reading = list.filter((s) => s.status === 'reading');
+    return reading.find((s) => isToday(s) || (!s.hiatus && !s.caughtUp)) || reading[0] || null;
+  }
 
   function renderFilters() {
     $('#typeSeg').innerHTML = [{ id: 'all', label: 'All' }, ...TYPES].map((t) => {
       const n = t.id === 'all' ? series.length : series.filter((s) => typeOf(s) === t.id).length;
-      return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}">${t.label}<b>${n}</b></button>`;
+      return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}" aria-pressed="${typeFilter === t.id}">${t.label}<b>${n}</b></button>`;
     }).join('');
-    const inType = series.filter((s) => typeFilter === 'all' || typeOf(s) === typeFilter);
-    const counts = { all: inType.length };
-    STATUSES.forEach((st) => (counts[st.id] = inType.filter((s) => s.status === st.id).length));
-    $('#filters').innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES]
-      .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
+    const pool = series.filter(inType);
+    const counts = { all: pool.length };
+    STATUSES.forEach((st) => (counts[st.id] = pool.filter((s) => s.status === st.id).length));
+    const el = $('#filters');
+    const left = el.scrollLeft;
+    el.innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES]
+      .filter((it) => it.id === 'all' || it.id === filter || counts[it.id])
+      .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}" aria-pressed="${filter === it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
       .join('');
+    el.scrollLeft = left;
+    el.classList.toggle('hidden', series.length === 0);
+
+    // Release week: only once at least one series has a day.
+    const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && (s.status === 'reading' || s.status === 'onhold'));
+    const week = $('#week');
+    week.classList.toggle('hidden', !!query || searching || (!timed.length && dayFilter == null));
+    const now = new Date().getDay();
+    week.innerHTML = DAY_ORDER.map((d) => {
+      const on = timed.filter((s) => s.releaseDay === d);
+      const stack = on.slice(0, 3).map((s, i, a) => [s, a.length - 1 - i]).reverse();
+      return `<button data-day="${d}" class="${d === now ? 'now' : ''} ${dayFilter === d ? 'on' : ''}" aria-pressed="${dayFilter === d}" aria-label="${DAY_LONG[d]}, ${on.length} series">
+        <span class="stack ${on.length ? '' : 'none'}">${stack.map(([s, n]) => posterHtml(s).replace('class="poster"', `class="poster" style="--n:${n}"`)).join('')}</span>${d === now ? 'Today' : DAY_SHORT[d]}</button>`;
+    }).join('');
   }
 
-  const ICON_GRID = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>';
-  const ICON_LIST = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="4.5" width="5" height="6" rx="1.5"/><rect x="4" y="13.5" width="5" height="6" rx="1.5"/><path d="M12 6.5h8M12 9h5M12 15.5h8M12 18h5"/></svg>';
   const ICON_DOTS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
-  function flagsHtml(s, today) {
-    return (today ? '<span class="flag today">🔥 Today</span>' : '') +
-      (s.hiatus ? '<span class="flag hiatus">⏸ Hiatus</span>' : '') +
-      (s.caughtUp ? '<span class="flag caught">✓ Caught up</span>' : '');
+  const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
+  const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '');
+  const stampHtml = (s) => (s.hiatus ? '<span class="stamp">HIATUS</span>' : '');
+  const hitHtml = (s) => `<button class="hit" data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"></button>`;
+  const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
+  const plusHtml = (s) => `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
+  // data-id for clicks, --vt so the item can travel between layouts.
+  const attrs = (s, i, animate, style = '', from = 0) =>
+    `data-id="${s.id}" data-vt style="--vt:v-${s.id};${style}${animate ? `--i:${Math.min(i, 10)};--from:${from}px` : ''}"`;
+  const cls = (s, animate) => (s.hiatus ? ' on-break' : '') + (animate ? ' enter' : '');
+
+  function splashHtml(s) {
+    const site = C.siteName(hostOfSeries(s));
+    return `<section class="splash${s.hiatus ? ' on-break' : ''}" data-id="${s.id}" data-vt style="--vt:v-${s.id}">
+      ${artHtml(s)}<span class="scrim"></span>${hitHtml(s)}
+      <div class="body">
+        ${tagHtml(s)}
+        ${numHtml(s.chapter)}
+        <h2>${esc(s.name)}</h2>
+        <p class="sub"><span>Last read ${relTime(readTime(s))}</span>${site ? `<span>${esc(site)}</span>` : ''}${ratingHtml(s)}</p>
+        <div class="acts">
+          <button class="cta" data-act="open">Read chapter ${esc(s.chapter)}</button>
+          <button class="cta alt" data-act="inc" aria-label="Next chapter">+1</button>
+          <button class="cta more2" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
+        </div>
+      </div>
+    </section>`;
   }
 
-  function itemHtml(s, i, animate) {
-    const today = isToday(s);
-    const cls = (today ? ' is-today' : '') + (animate ? ' enter' : '');
-    const style = animate ? ` style="--i:${Math.min(i, 14)}"` : '';
-    const bump = s.id === bumpId ? ' class="bump"' : '';
-    const site = esc(C.siteName(hostOfSeries(s)) || 'no link');
-    const flags = flagsHtml(s, today);
-    const day = s.releaseDay != null ? DAY_SHORT[s.releaseDay] : '';
-    const rating = s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '';
-    if (view === 'grid') {
-      return `<article class="tile${cls}"${style} data-id="${s.id}">
-        <button class="tile-main" data-act="open" aria-label="${esc(s.name)} — open chapter ${esc(s.chapter)}">
-          ${posterHtml(s)}
-          <span class="shade"></span>
-          <span class="chpill">Ch. <b${bump}>${esc(s.chapter)}</b></span>
-          ${flags ? `<span class="tflags">${flags}</span>` : ''}
-          <span class="tinfo">
-            <span class="ttype"><i class="sdot ${s.status}"></i>${typeLabel(typeOf(s))} · ${statusLabel(s.status)}</span>
-            <span class="title">${esc(s.name)}</span>
-            ${rating}
-            <span class="meta">📖 ${relTime(readTime(s))}${day ? ` · 📅 ${day}` : ''}</span>
-          </span>
-        </button>
-        <button class="tinc" data-act="inc" aria-label="Next chapter">+1</button>
-        <button class="tmore" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
-      </article>`;
+  // Lays the shelf out like a manga page: rows of one or two panels whose
+  // gutters tilt. Neighbouring edges share the same slope so the gap stays even.
+  const GAP = 7;
+  function panelsHtml(list, animate) {
+    const two = [[0.57, 0.46], [0.44, 0.54], [0.45, 0.53], [0.56, 0.47]]; // split at top, bottom
+    const tilt = [18, -22, 14, -16];
+    const rows = [];
+    for (let i = 0, r = 0; i < list.length; r++) {
+      const n = r % 3 === 1 || list.length - i === 1 ? 1 : 2;
+      rows.push(list.slice(i, i + n));
+      i += n;
     }
-    return `<article class="card${cls}"${style} data-id="${s.id}">
-      <button class="card-main" data-act="open" aria-label="${esc(s.name)} — open chapter ${esc(s.chapter)}">
-        ${posterHtml(s)}
-        <span class="info">
-          <span class="title">${esc(s.name)}</span>
-          <span class="meta"><span>${site}</span><span class="badge ${s.status}">${statusLabel(s.status)}</span><span class="badge type">${typeLabel(typeOf(s))}</span>${s.template ? '' : '<span class="badge manual">manual link</span>'}</span>
-          <span class="meta">${rating}<span>📖 ${relTime(readTime(s))}</span>${day ? `<span>📅 ${day}</span>` : ''}</span>
-          ${flags ? `<span class="flags">${flags}</span>` : ''}
-        </span>
-      </button>
-      <div class="card-side">
-        <div class="ch"><small>Chapter</small><b${bump}>${esc(s.chapter)}</b></div>
-        <button class="inc" data-act="inc" aria-label="Next chapter">+1</button>
-        <button class="more" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
-      </div>
+    let k = 0;
+    const at = (d, f) => (d > 0 ? d * f : -d * (1 - f)); // drop of the gutter at x = f
+    return rows.map((row, r) => {
+      const dt = r === 0 ? -14 : tilt[(r - 1) % 4];
+      const db = r === rows.length - 1 ? 0 : tilt[r % 4];
+      const top = (f) => at(dt, f);
+      const bot = (f) => Math.abs(db) - at(db, f);
+      const [st, sb] = two[r % 4];
+      const h = row.length === 1 ? 200 : 250;
+      const html = row.map((s, i) => {
+        const wide = row.length === 1;
+        // Box in row fractions, then its slanted left/right edges inside that box.
+        const x0 = wide || i === 0 ? 0 : Math.min(st, sb);
+        const x1 = wide || i === 1 ? 1 : Math.max(st, sb);
+        const w = x1 - x0;
+        const [lt, lb] = i === 0 ? [0, 0] : [st, sb];
+        const [rt, rb] = wide || i === 1 ? [1, 1] : [st, sb];
+        const pc = (f) => (((f - x0) / w) * 100).toFixed(2) + '%';
+        const gl = i === 0 ? 0 : GAP / 2, gr = wide || i === 1 ? 0 : GAP / 2;
+        const px = (v) => v.toFixed(1) + 'px';
+        const poly = [
+          `calc(${pc(lt)} + ${gl}px) ${px(top(lt))}`, `calc(${pc(rt)} - ${gr}px) ${px(top(rt))}`,
+          `calc(${pc(rb)} - ${gr}px) calc(100% - ${px(bot(rb))})`, `calc(${pc(lb)} + ${gl}px) calc(100% - ${px(bot(lb))})`,
+        ].join(',');
+        const inv = (f) => ((1 - (f - x0) / w) * 100).toFixed(2) + '%';
+        const style = `left:${(x0 * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;clip-path:polygon(${poly});` +
+          `--lt:${pc(lt)};--lb:${pc(lb)};--rt:${inv(rt)};--rb:${inv(rb)};` +
+          `--it:${px(Math.max(top(lt), top(rt)))};--ib:${px(Math.max(bot(lb), bot(rb)))};`;
+        const out = `<article class="panel${wide ? ' wide' : ''}${cls(s, animate)}" ${attrs(s, k, animate, style, wide ? 60 : i ? 60 : -60)}>
+          ${artHtml(s)}<span class="scrim"></span>${stampHtml(s)}${hitHtml(s)}
+          ${numHtml(s.chapter)}
+          <span class="cap">${tagHtml(s)}<span class="title">${esc(s.name)}</span><span class="foot">${ratingHtml(s)}<span class="meta">${relTime(readTime(s))}</span></span></span>
+          ${dotsHtml(s)}${plusHtml(s)}
+        </article>`;
+        k++;
+        return out;
+      }).join('');
+      return `<div class="prow" style="height:${h}px;${r ? `margin-top:${GAP - Math.abs(dt)}px` : ''}">${html}</div>`;
+    }).join('');
+  }
+
+  const tileHtml = (s, i, animate) => `<article class="tile${cls(s, animate)}" ${attrs(s, i, animate)}>
+      <div class="cover">${artHtml(s)}${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}${numHtml(s.chapter)}${dotsHtml(s)}${plusHtml(s)}</div>
+      <div class="title">${esc(s.name)}</div>
+      <div class="meta">${relTime(readTime(s))}</div>${ratingHtml(s)}
+    </article>`;
+
+  function rowHtml(s, i, animate) {
+    const meta = [relTime(readTime(s)), C.siteName(hostOfSeries(s)) || 'no link'];
+    if (filter === 'all' && s.status !== 'reading') meta.unshift(statusLabel(s.status));
+    return `<article class="row${cls(s, animate)}" ${attrs(s, i, animate)}>
+      ${hitHtml(s)}${posterHtml(s)}
+      <div class="info"><div class="title">${esc(s.name)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
+        ${s.hiatus ? '<span class="tag hiatus">HIATUS</span> ' : ''}${tagHtml(s)}</div>
+      ${numHtml(s.chapter)}${plusHtml(s)}${dotsHtml(s)}
     </article>`;
   }
 
-  function render({ animate = false } = {}) {
+  // keep: leave every series where it is (after +1), so a second tap hits the same one.
+  let shown = { order: [], top: null };
+  function draw({ animate = false, keep = false } = {}) {
     renderFilters();
-    $('#sort').value = sort;
-    $('#viewBtn').innerHTML = view === 'grid' ? ICON_LIST : ICON_GRID;
-    const listEl = $('#list');
-    listEl.className = view;
     const list = visible();
-    listEl.innerHTML = list.map((s, i) => itemHtml(s, i, animate)).join('');
-    bumpId = null;
+    if (keep) {
+      const pos = new Map(shown.order.map((id, i) => [id, i]));
+      list.sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1));
+    }
+    const top = (keep && list.find((s) => s.id === shown.top)) || (keep && !shown.top ? null : featured(list));
+    shown = { order: list.map((s) => s.id), top: top && top.id };
+    const rest = top ? list.filter((s) => s !== top) : list;
+    $('#splash').innerHTML = top ? splashHtml(top) : '';
+    document.body.classList.toggle('has-splash', !!top);
+    const shelf = $('#shelf');
+    shelf.className = view;
+    shelf.innerHTML = view === 'panels' ? panelsHtml(rest, animate)
+      : rest.map((s, i) => (view === 'grid' ? tileHtml : rowHtml)(s, i, animate)).join('');
 
     const empty = $('#empty');
+    empty.classList.toggle('hidden', list.length > 0);
     if (series.length === 0) {
-      empty.innerHTML = `<svg class="art" viewBox="0 0 120 120"><rect x="26" y="24" width="60" height="80" rx="8" fill="#21212b"/><rect x="36" y="40" width="30" height="5" rx="2.5" fill="#2c2c38"/><rect x="36" y="52" width="40" height="5" rx="2.5" fill="#2c2c38"/><path d="M70 18 h22 v52 l-11 -9 l-11 9 z" fill="#ff8a4c"/></svg>
-        <b>Your shelf is empty</b>Tap <b style="display:inline;font-size:inherit">+</b> at the bottom right and add a chapter link, its number and the series name.`;
-      empty.classList.remove('hidden');
+      empty.innerHTML = `<div class="frames"><i><span class="art-bg p1" style="--h:372"></span></i><i><span class="art-bg p0" style="--h:340"></span></i><i><span class="art-bg p2" style="--h:385"></span></i></div>
+        <b>The first page is blank</b>Tap Add and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
-      empty.innerHTML = 'No series match this filter.';
-      empty.classList.remove('hidden');
-    } else empty.classList.add('hidden');
+      empty.innerHTML = query ? `Nothing matches “${esc(query)}”.`
+        : dayFilter != null ? `No releases on ${DAY_LONG[dayFilter]} here.` : 'No series here yet.';
+    }
   }
 
-  function patchSeries(id, patch, { touch = true } = {}) {
+  // morph: let items glide to their new spot instead of redrawing (falls back to a plain redraw).
+  const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let morphing = 0;
+  function render({ animate = false, morph = false, keep = false } = {}) {
+    if (!morph || !document.startViewTransition || document.hidden || calm()) return draw({ animate, keep });
+    const root = document.documentElement;
+    morphing++;
+    root.classList.add('morph');
+    const t = document.startViewTransition(() => draw());
+    t.ready.catch(() => {});
+    t.finished.catch(() => {}).then(() => { if (--morphing === 0) root.classList.remove('morph'); });
+  }
+
+  function patchSeries(id, patch, { touch = true, keep = false } = {}) {
     const s = series.find((x) => x.id === id);
     if (!s) return;
     Object.assign(s, patch, touch ? { updatedAt: Date.now() } : {});
     persist();
-    render();
+    render({ keep });
+  }
+
+  // Short manga-style impact frame with the new chapter number. Never blocks taps.
+  function impact(ch) {
+    document.querySelectorAll('.impact').forEach((x) => x.remove());
+    const el = document.createElement('div');
+    el.className = 'impact';
+    el.innerHTML = numHtml(ch);
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 850);
+  }
+
+  // ---------- coming back from Chrome ----------
+  const READING_KEY = 'reading_now';
+  function openSeries(s) {
+    setPref(READING_KEY, JSON.stringify({ id: s.id, chapter: s.chapter, at: Date.now() }));
+    hideAsk();
+    patchSeries(s.id, { readAt: Date.now() });
+    openUrl(chapterUrl(s));
+  }
+  const hideAsk = () => $('#ask').classList.add('hidden');
+  // Away long enough to have read something, and the chapter was not advanced yet.
+  function askFinished() {
+    let r = null;
+    try { r = JSON.parse(pref(READING_KEY, 'null')); } catch (_) {}
+    if (!r) return;
+    const away = Date.now() - r.at;
+    if (away < 20e3) return;
+    setPref(READING_KEY, 'null');
+    const s = series.find((x) => x.id === r.id);
+    if (!s || s.chapter !== r.chapter || away > 12 * 36e5) return;
+    const el = $('#ask');
+    el.innerHTML = `<p><small>${esc(s.name)}</small>Finished chapter ${esc(s.chapter)}?</p>
+      <div><button class="cta no" type="button">Not yet</button><button class="cta" type="button">Yes, go to ${esc(C.nextChapter(s.chapter))}</button></div>`;
+    hideToast();
+    el.classList.remove('hidden');
+    const [no, yes] = el.querySelectorAll('button');
+    no.onclick = hideAsk;
+    yes.onclick = () => { hideAsk(); if (s.chapter === r.chapter) increment(s); };
   }
 
   function increment(s) {
+    hideAsk();
     const before = { chapter: s.chapter, updatedAt: s.updatedAt, readAt: s.readAt };
     const next = C.nextChapter(s.chapter);
-    bumpId = s.id;
-    patchSeries(s.id, { chapter: next, readAt: Date.now() });
-    if (navigator.vibrate) navigator.vibrate(12);
+    impact(next);
+    patchSeries(s.id, { chapter: next, readAt: Date.now() }, { keep: true });
+    if (navigator.vibrate) navigator.vibrate([10, 40, 22]);
     const note = s.template ? '' : ' · update the link from Edit';
-    toast(`${s.name}: chapter ${next}${note}`, () => patchSeries(s.id, before, { touch: false }));
+    toast(`${s.name}: chapter ${next}${note}`, () => patchSeries(s.id, before, { touch: false, keep: true }));
   }
 
   // ---------- sheet ----------
+  let closeTimer = null;
   function openSheet(html, onMount, foot) {
     const wrap = $('#sheetWrap');
+    clearTimeout(closeTimer);
+    hideToast();
+    hideAsk();
     wrap.classList.remove('closing');
+    $('#sheet').classList.toggle('hero', html.includes('class="s-head"'));
     $('#sheet').innerHTML = '<div class="grab"></div><div class="sheet-body">' + html + '</div>' +
       (foot ? `<div class="sheet-foot">${foot}</div>` : '');
     $('#sheet .sheet-body').scrollTop = 0;
@@ -359,7 +527,6 @@
     document.body.style.overflow = 'hidden';
     if (onMount) onMount($('#sheet'));
   }
-  let closeTimer = null;
   function closeSheet() {
     const wrap = $('#sheetWrap');
     if (wrap.classList.contains('hidden')) return;
@@ -445,10 +612,10 @@
     openSheet(`
       <h2>New series</h2>
       <div class="poster-edit">
-        <div id="aPoster"><div class="poster" style="--h:20"><span class="ini">+</span></div></div>
+        <div id="aPoster"><div class="poster"></div></div>
         <div class="poster-actions">
           <div class="field" style="margin:0"><label for="fName">Series name</label><input id="fName" autocomplete="off" placeholder="e.g. Solo Leveling"></div>
-          <button type="button" class="small-btn" id="aPick">🖼️ Pick a poster (optional)</button>
+          <button type="button" class="small-btn" id="aPick">Add a poster (optional)</button>
         </div>
       </div>
       <div class="field"><label>Type</label>
@@ -463,9 +630,10 @@
       const urlInput = $('#fUrl', root);
       const nameInput = $('#fName', root);
       const drawPoster = () => {
-        const name = nameInput.value.trim() || '+';
-        $('#aPoster', root).innerHTML = `<div class="poster" style="--h:${hue(name)}">${pendingPoster ? `<img src="${pendingPoster}" alt="">` : `<span class="ini">${esc(initials(name) || '+')}</span>`}</div>`;
+        const name = nameInput.value.trim();
+        $('#aPoster', root).innerHTML = `<div class="poster"><span class="art-bg p${hash(name) % 3}" style="--h:${hue(name)}">${pendingPoster ? `<img src="${pendingPoster}" alt="">` : ''}</span>${pendingPoster ? '' : `<span class="ini">${esc(initials(name))}</span>`}</div>`;
       };
+      drawPoster();
       nameInput.addEventListener('input', drawPoster);
       let type = typeFilter === 'all' ? 'manga' : typeFilter;
       root.querySelectorAll('#aType [data-t]').forEach((b) => (b.onclick = () => {
@@ -487,9 +655,11 @@
         if (!r) return toast('A link and chapter number are required');
         const now = Date.now();
         const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
-        if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Poster kaydedilemedi'); } }
+        if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Couldn’t save the poster'); } }
         series.push(s);
         persist();
+        dayFilter = null;
+        closeSearch();
         if (filter !== 'all' && filter !== 'reading') filter = 'all';
         if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
@@ -513,31 +683,16 @@
       releaseDay: s.releaseDay == null ? null : s.releaseDay,
     };
     openSheet(`
-      <div class="poster-edit">
-        <div id="ePosterBox">${posterHtml(s)}</div>
-        <div class="poster-actions">
-          <h2 style="margin:0 0 4px">${esc(s.name)}</h2>
-          <button type="button" class="small-btn" id="pGallery">🖼️ From gallery</button>
-          <button type="button" class="small-btn" id="pSite">✨ Find on site</button>
-          <button type="button" class="small-btn" id="pLinkToggle">🔗 From image link</button>
-          ${s.poster ? '<button type="button" class="small-btn danger" id="pRemove">Remove poster</button>' : ''}
-        </div>
+      <div class="s-head">
+        ${artHtml(s)}
+        <button type="button" class="cover-btn" id="eCover" aria-label="Change poster"><span id="ePosterBox">${posterHtml(s)}</span><span class="change">${s.poster ? 'Change' : 'Add poster'}</span></button>
+        <div><h2>${esc(s.name)}</h2><p>Last read ${relTime(readTime(s))}<br>${esc(fullDate(readTime(s)))}</p></div>
       </div>
-      <div class="poster-url hidden" id="pLinkRow"><input id="pLink" type="url" inputmode="url" placeholder="Image link (long-press image → copy link)"><button type="button" class="small-btn" id="pLinkGo">Add</button></div>
 
-      <h3>Reading</h3>
-      <div class="field"><label for="eCh">Current chapter</label>
-        <div class="stepper"><button type="button" id="eMinus" aria-label="Decrease">−</button><input id="eCh" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Increase">+</button></div>
-      </div>
+      <h3>Chapter</h3>
+      <div class="stepper big"><button type="button" id="eMinus" aria-label="Decrease">−</button><input id="eCh" aria-label="Current chapter" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Increase">+</button></div>
       ${manual ? `<div class="field"><label for="eManual">Link to this chapter (can’t be built automatically for this site)</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
       <div class="detect" id="ePreview"></div>
-      <p class="hint">📖 Last read: <b>${esc(fullDate(readTime(s)))}</b> (${relTime(readTime(s))})</p>
-
-      <h3>Status</h3>
-      <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
-
-      <h3>Type</h3>
-      <div class="seg two" id="eType">${TYPES.map((t) => `<button type="button" data-v="${t.id}" class="${st.type === t.id ? 'on' : ''}">${t.label}</button>`).join('')}</div>
 
       <h3>My rating</h3>
       <div class="rate">
@@ -546,31 +701,48 @@
         <button type="button" class="small-btn" id="rClear">Clear</button>
       </div>
 
-      <h3>Tags</h3>
+      <h3>Status</h3>
+      <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
       <div class="toggles">
-        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">⏸</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
         <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I’m on the latest released chapter</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>Stamps the cover: the series is on a break</small></span><i class="sw"></i></button>
       </div>
 
       <h3>New chapter day</h3>
-      <p class="hint">Optional. On this day the series jumps to the top with a 🔥 Today tag, which clears once you read it that day.</p>
       <div class="days" id="eDays">
         ${DAY_ORDER.map((d) => `<button type="button" data-d="${d}" class="${st.releaseDay === d ? 'on' : ''}">${DAY_SHORT[d]}</button>`).join('')}
         <button type="button" data-d="" class="${st.releaseDay == null ? 'on' : ''}">None</button>
       </div>
+      <p class="hint">On this day the series moves to the top until you read it.</p>
 
-      <h3>Series name</h3>
-      <div class="field"><input id="eName" value="${esc(s.name)}" autocomplete="off"></div>
+      <details class="fold" id="foldPoster"><summary>Poster</summary><div class="fold-in">
+        <button type="button" class="small-btn" id="pGallery">Pick from gallery</button>
+        <button type="button" class="small-btn" id="pSite">Find it on the site</button>
+        <button type="button" class="small-btn" id="pLinkToggle">Use an image link</button>
+        <div class="poster-url hidden" id="pLinkRow"><input id="pLink" type="url" inputmode="url" placeholder="https://…/cover.jpg"><button type="button" class="small-btn" id="pLinkGo">Add</button></div>
+        ${s.poster ? '<button type="button" class="small-btn danger" id="pRemove">Remove poster</button>' : ''}
+      </div></details>
 
-      <h3>Update link</h3>
-      <p class="hint">If the site moved, or you started reading this series somewhere else: paste any chapter link from the new site and enter its number.</p>
-      <div class="field"><input id="nUrl" type="url" inputmode="url" placeholder="https://new-site…/chapter-80" autocomplete="off"></div>
-      <div class="field"><input id="nCh" inputmode="decimal" placeholder="Chapter number in that link" autocomplete="off"></div>
-      <div class="detect hidden" id="nDetect"></div>
-      <button class="btn ghost" id="nSave">Save new link</button>
+      <details class="fold"><summary>Name and type</summary><div class="fold-in">
+        <div class="field"><input id="eName" aria-label="Series name" value="${esc(s.name)}" autocomplete="off"></div>
+        <div class="seg two" id="eType">${TYPES.map((t) => `<button type="button" data-v="${t.id}" class="${st.type === t.id ? 'on' : ''}">${t.label}</button>`).join('')}</div>
+      </div></details>
 
-      <button class="btn danger" id="eDelete" style="margin-top:24px">Delete series</button>`, (root) => {
+      <details class="fold"><summary>Change the link</summary><div class="fold-in">
+        <p class="hint">If the site moved, or you read this somewhere else now: paste any chapter link from the new site and enter its number.</p>
+        <div class="field"><input id="nUrl" aria-label="New link" type="url" inputmode="url" placeholder="https://new-site…/chapter-80" autocomplete="off"></div>
+        <div class="field"><input id="nCh" aria-label="Chapter number in the new link" inputmode="decimal" placeholder="Chapter number in that link" autocomplete="off"></div>
+        <div class="detect hidden" id="nDetect"></div>
+        <button class="btn ghost" id="nSave">Save new link</button>
+      </div></details>
+
+      <button class="btn danger" id="eDelete" style="margin-top:20px">Delete series</button>`, (root) => {
       // --- poster ---
+      $('#eCover', root).onclick = () => {
+        const f = $('#foldPoster', root);
+        f.open = true;
+        f.scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+      };
       const refreshPoster = () => { $('#ePosterBox', root).innerHTML = posterHtml(s); render(); };
       const withBusy = async (btn, fn) => {
         const old = btn.innerHTML;
@@ -631,6 +803,7 @@
         $('.s-on', starsEl).style.width = (st.rating / 5) * 100 + '%';
         $('#rVal', root).textContent = st.rating ? fmtRating(st.rating) + ' / 5' : 'Not rated';
         starsEl.setAttribute('aria-valuenow', st.rating);
+        $('#rClear', root).classList.toggle('hidden', !st.rating);
       };
       const rateAt = (clientX) => {
         const r = starsEl.getBoundingClientRect();
@@ -660,16 +833,15 @@
       $('#eSave', root).onclick = () => {
         const patch = collect();
         if (!patch) return;
-        if (patch.chapter !== s.chapter) bumpId = s.id;
         patchSeries(s.id, patch);
         closeSheet();
       };
       $('#eOpen', root).onclick = () => {
         const patch = collect();
         if (!patch) return;
-        patchSeries(s.id, { ...patch, readAt: Date.now() });
+        patchSeries(s.id, patch);
         closeSheet();
-        openUrl(chapterUrl(s));
+        openSeries(s);
       };
 
       const d = wireDetect(root, '#nUrl', '#nCh', '#nDetect');
@@ -753,11 +925,34 @@
     });
   }
 
+  const LOOKS = [
+    { id: 'panels', label: 'Panels', art: 'M0 0h52l-8 34H0zM56 0h44v30l-52 4zM0 38l100-4v34H0z' },
+    { id: 'grid', label: 'Grid', art: 'M0 0h30v32H0zM35 0h30v32H35zM70 0h30v32H70zM0 37h30v32H0zM35 37h30v32H35zM70 37h30v32H70z' },
+    { id: 'list', label: 'List', art: 'M0 0h14v19H0zM20 3h52v5H20zM20 12h32v4H20zM84 5h16v9H84zM0 25h14v19H0zM20 28h44v5H20zM20 37h36v4H20zM84 30h16v9H84zM0 50h14v19H0zM20 53h56v5H20zM20 62h28v4H20zM84 55h16v9H84z' },
+  ];
+  const SORTS = [{ id: 'updated', label: 'Last read' }, { id: 'name', label: 'Name' }, { id: 'rating', label: 'Rating' }];
+  function lookSheet() {
+    openSheet(`
+      <h2>Layout</h2>
+      <div class="looks">${LOOKS.map((l) => `<button data-look="${l.id}" class="${view === l.id ? 'on' : ''}"><svg viewBox="0 0 100 69" preserveAspectRatio="none" aria-hidden="true"><path d="${l.art}"/></svg>${l.label}</button>`).join('')}</div>
+      <h3>Sort by</h3>
+      <div class="seg three">${SORTS.map((o) => `<button data-sort="${o.id}" class="${sort === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>`, (root) => {
+      const pick = (attr, set) => root.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => {
+        set(b.getAttribute(attr));
+        root.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
+        closeSheet();
+        setTimeout(() => render({ morph: true }), 230);
+      }));
+      pick('data-look', (v) => { view = v; setPref('look', v); });
+      pick('data-sort', (v) => { sort = v; setPref('sort', v); });
+    });
+  }
+
   function menuSheet() {
     openSheet(`
       <h2>Menu</h2>
-      <button class="menu-item" id="mSites"><span class="ic">🌐</span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
-      <button class="menu-item" id="mUpdate"><span class="ic">${update ? '✨' : '🔄'}</span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
+      <button class="menu-item" id="mSites"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17c-5-5-5-12 0-17"/></svg></span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
+      <button class="menu-item" id="mUpdate"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${update ? 'M12 4v11m-5-5 5 5 5-5M5 20h14' : 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5'}"/></svg></span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
       $('#mUpdate', root).onclick = () => {
@@ -807,7 +1002,7 @@
     if (!update) return bar.classList.add('hidden');
     bar.classList.remove('hidden');
     if (progress == null) {
-      bar.innerHTML = `<div class="txt"><b>✨ New version ready</b>${esc(update.tag)} · your list is kept</div><button type="button" id="upGo">Update</button>`;
+      bar.innerHTML = `<div class="txt"><b>New version ready</b>${esc(update.tag)} · your list is kept</div><button type="button" id="upGo">Update</button>`;
       $('#upGo').onclick = installUpdate;
     } else {
       bar.innerHTML = `<div class="txt"><b>Downloading… ${progress}%</b><div class="bar"><i style="width:${progress}%"></i></div></div>`;
@@ -836,35 +1031,64 @@
   }
 
   // ---------- events ----------
-  $('#list').addEventListener('click', (e) => {
+  const itemOf = (el) => { const b = el.closest('[data-id]'); return b && series.find((x) => x.id === b.dataset.id); };
+  $('#home').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
-    if (!btn) return;
-    const id = btn.closest('[data-id]').dataset.id;
-    const s = series.find((x) => x.id === id);
+    const s = btn && itemOf(btn);
     if (!s) return;
-    if (btn.dataset.act === 'open') {
-      patchSeries(s.id, { readAt: Date.now() });
-      openUrl(chapterUrl(s));
-    } else if (btn.dataset.act === 'inc') increment(s);
-    else if (btn.dataset.act === 'edit') editSheet(id);
+    if (btn.dataset.act === 'open') openSeries(s);
+    else if (btn.dataset.act === 'inc') increment(s);
+    else if (btn.dataset.act === 'edit') editSheet(s.id);
+  });
+  // Long press anywhere on a series opens its settings.
+  $('#home').addEventListener('contextmenu', (e) => {
+    const s = itemOf(e.target);
+    if (!s) return;
+    e.preventDefault();
+    if (!sheetOpen()) editSheet(s.id);
   });
   $('#filters').addEventListener('click', (e) => {
     const b = e.target.closest('[data-filter]');
     if (!b || b.dataset.filter === filter) return;
     filter = b.dataset.filter;
-    render({ animate: true });
+    render({ morph: true });
+  });
+  $('#week').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-day]');
+    if (!b) return;
+    const d = Number(b.dataset.day);
+    dayFilter = dayFilter === d ? null : d;
+    render({ morph: true });
   });
   $('#typeSeg').addEventListener('click', (e) => {
     const b = e.target.closest('[data-type]');
     if (!b || b.dataset.type === typeFilter) return;
     typeFilter = b.dataset.type;
     setPref('type', typeFilter);
-    render({ animate: true });
+    window.scrollTo(0, 0);
+    render({ morph: true });
   });
-  $('#search').addEventListener('input', (e) => { query = e.target.value; render(); });
-  $('#sort').addEventListener('change', (e) => { sort = e.target.value; setPref('sort', sort); render({ animate: true }); });
-  $('#viewBtn').onclick = () => { view = view === 'grid' ? 'list' : 'grid'; setPref('view', view); render({ animate: true }); };
+
+  function openSearch() {
+    searching = true;
+    document.body.classList.add('searching');
+    window.scrollTo(0, 0);
+    draw();
+    $('#search').focus();
+  }
+  function closeSearch() {
+    searching = false;
+    query = '';
+    $('#search').value = '';
+    document.body.classList.remove('searching');
+  }
+  $('#searchBtn').onclick = openSearch;
+  $('#searchClose').onclick = () => { closeSearch(); render({ morph: true }); };
+  $('#search').addEventListener('input', (e) => { query = e.target.value; draw(); });
+  window.addEventListener('scroll', () => $('#top').classList.toggle('solid', window.scrollY > 60), { passive: true });
+
   $('#addBtn').onclick = addSheet;
+  $('#lookBtn').onclick = lookSheet;
   $('#menuBtn').onclick = menuSheet;
   $('#updBtn').onclick = () => (update ? installUpdate() : checkUpdate(true));
   $('#sheetWrap').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
@@ -872,19 +1096,18 @@
   if (isNative && Plugins.App) {
     Plugins.App.addListener('backButton', () => {
       if (sheetOpen()) closeSheet();
-      else if (query) { query = ''; $('#search').value = ''; render(); }
+      else if (!$('#ask').classList.contains('hidden')) hideAsk();
+      else if (searching) { closeSearch(); render({ morph: true }); }
+      else if (dayFilter != null) { dayFilter = null; render({ morph: true }); }
       else Plugins.App.exitApp();
     });
   }
+  document.addEventListener('visibilitychange', () => { if (document.hidden || !series.length || sheetOpen()) return; render(); askFinished(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 
   // ---------- start: intro animation + data load ----------
   function playIntro() {
     const intro = $('#intro');
-    const word = $('#introWord');
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    word.innerHTML = [...'MangaTracker'].map((ch, i) =>
-      `<span class="${i >= 5 ? 'hl' : ''}" style="animation-delay:${0.55 + i * 0.045}s">${ch}</span>`).join('');
     document.body.classList.add('intro-on');
     return new Promise((resolve) => {
       let done = false;
@@ -897,7 +1120,7 @@
         setTimeout(() => intro.remove(), 600);
       };
       intro.addEventListener('click', finish);
-      setTimeout(finish, reduce ? 200 : 1900);
+      setTimeout(finish, calm() ? 200 : 1750);
     });
   }
 
@@ -907,6 +1130,7 @@
   });
   Promise.all([loaded, playIntro()]).then(() => {
     render({ animate: true });
+    askFinished();
     if (isNative && Plugins.App) Plugins.App.getInfo().then((i) => { appVersion = 'v' + i.version; }).catch(() => {});
   });
 })();
