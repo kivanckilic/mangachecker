@@ -30,7 +30,9 @@
   let typeFilter = pref('type', 'all');
   let query = '';
   let sort = pref('sort', 'updated');
-  let view = pref('look', 'panels'); // panels | grid | list
+  let view = pref('look', 'gallery'); // gallery | grid | list
+  if (!['gallery', 'grid', 'list'].includes(view)) view = 'gallery';
+  let fx = pref('fx', 'on') === 'on';
   let dayFilter = null;
   let searching = false;
   let update = null; // { tag, url }
@@ -99,9 +101,6 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const hash = (name) => [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 9973, 7);
-  // Covers without a poster stay inside the app's orange-to-magenta range.
-  const hue = (name) => 312 + (hash(name) % 76);
-  const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
 
   function chapterUrl(s, ch = s.chapter) {
     if (s.template) return C.buildUrl(s.template, ch);
@@ -138,38 +137,112 @@
   }
   const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r));
 
-  // ---------- drawn chapter numerals ----------
-  // Stroke paths on a 100-unit tall grid: [width, path].
-  const GLYPHS = {
-    0: [62, 'M22 11H40L51 22V78L40 89H22L11 78V22Z'],
-    1: [38, 'M2 29L27 14V100'],
-    2: [62, 'M11 37V22L22 11H40L51 22V41L13 76V89H62'],
-    3: [60, 'M3 11H38L49 22V39L38 50H18M38 50L49 61V78L38 89H3'],
-    4: [64, 'M44 100V8L11 56V70H64'],
-    5: [61, 'M57 11H13V44H39L50 55V78L39 89H3'],
-    6: [62, 'M53 11H22L11 22V78L22 89H40L51 78V56L40 45H11'],
-    7: [57, 'M2 11H45V25L21 100'],
-    8: [62, 'M22 11H40L51 22V38L40 49H22L11 38V22ZM22 49L11 60V78L22 89H40L51 78V60L40 49'],
-    9: [62, 'M9 89H40L51 78V22L40 11H22L11 22V44L22 55H51'],
-    '.': [22, 'M11 100V78'],
-  };
-  function numHtml(ch, cls = '') {
-    const t = String(ch);
-    return `<span class="num ${cls}" style="--len:${t.length}" aria-hidden="true">${[...t].map((c) => {
-      const g = GLYPHS[c];
-      return g ? `<svg viewBox="0 0 ${g[0]} 100"><path d="${g[1]}"/></svg>` : '';
-    }).join('')}</span>`;
+  // ---------- chapter number, written the way each kind is: 第71話 / 131화 ----------
+  function chHtml(s, ch = s.chapter, cls = '') {
+    const manhwa = typeOf(s) === 'manhwa';
+    return `<span class="chn ${cls}" style="--len:${String(ch).length + 1}">${manhwa ? '' : '<i lang="ja" aria-hidden="true">第</i>'}<b>${esc(ch)}</b><i lang="${manhwa ? 'ko">화' : 'ja">話'}</i></span>`;
   }
 
-  // Full-bleed artwork: the poster, or an inked manga texture.
-  function artHtml(s) {
-    const src = posterSrc.get(s.id);
-    return `<span class="art-bg ${src ? '' : 'p' + (hash(s.name) % 3)}" style="--h:${hue(s.name)}">${src ? `<img src="${esc(src)}" alt="">` : ''}</span>`;
+  // ---------- painted night scenes for series without a poster ----------
+  // Every name gets its own picture; manga and manhwa have different motifs.
+  const SKIES = [
+    ['#1a0f26', '#7a2747', '#ff9a63', '#ffe3bd'], ['#170d24', '#5b1f52', '#ff6d88', '#ffd4cf'],
+    ['#0f1026', '#4a2463', '#ff8a6b', '#ffe9c9'], ['#220d18', '#93293b', '#ffb36b', '#fff0cf'],
+    ['#130f2b', '#3d2a78', '#e5659b', '#ffd9e6'],
+  ];
+  const scenes = new Map();
+  function sceneSrc(name, type) {
+    const key = type + '|' + name;
+    if (scenes.has(key)) return scenes.get(key);
+    let seed = hash(name) * 7919 + 13;
+    const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };
+    for (let i = 0; i < 4; i++) rnd();
+    const [c0, c1, c2, c3] = SKIES[Math.floor(rnd() * SKIES.length)];
+    const n = (v) => v.toFixed(1);
+    const mx = rnd(70, 130), my = rnd(88, 118), mr = rnd(36, 54);
+    const ridge = (y, amp, step, fill) => {
+      let d = `M-5 ${n(y)}`;
+      for (let x = -5; x < 210; x += step) {
+        const w = rnd(0.35, 0.65) * step;
+        d += `L${n(x + w)} ${n(y - rnd(0.35, 1) * amp)}L${n(x + step)} ${n(y + rnd(-0.1, 0.2) * amp)}`;
+      }
+      return `<path d="${d}V310H-5Z" fill="${fill}"/>`;
+    };
+    const hill = (y, fill) => `<path d="M-5 ${n(y)}Q50 ${n(y - rnd(8, 26))} 105 ${n(y)}T210 ${n(y - 6)}V310H-5Z" fill="${fill}"/>`;
+    const ink = '#140a16';
+    let front = '';
+    const kind = ([...name].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261) >>> 7) % 3;
+    const manga = type !== 'manhwa';
+    let disc = true;
+    if (manga && kind === 0) {
+      // snow-capped mountain, pines
+      const px = mx + rnd(-30, 30);
+      front = `<path d="M${n(px - 125)} 235 ${n(px - 13)} 138Q${n(px)} 132 ${n(px + 13)} 138L${n(px + 125)} 235Z" fill="${c1}"/><path d="M${n(px - 36)} 158 ${n(px - 13)} 138Q${n(px)} 132 ${n(px + 13)} 138L${n(px + 36)} 158 ${n(px + 18)} 154 ${n(px + 7)} 166 ${n(px - 6)} 153 ${n(px - 18)} 163Z" fill="${c3}" opacity=".85"/>` + hill(222, '#3a1730') + hill(248, ink);
+      for (let i = 0; i < 8; i++) { const x = rnd(0, 200), h = rnd(16, 40), y = 256; front += `<path d="M${n(x)} ${n(y - h)}l${n(h * 0.22)} ${n(h)}h${n(-h * 0.44)}z" fill="${ink}"/>`; }
+    } else if (manga && kind === 1) {
+      // blossoming branch across the moon
+      front = ridge(214, 40, 52, '#4b1c39') + hill(240, '#2a1024') + hill(262, ink);
+      const by = my + rnd(0, 18);
+      const limbs = [[-5, by + 34, 52, by + 22, 96, by - 6, 7], [96, by - 6, 130, by - 26, 172, by - 24, 3.6], [58, by + 17, 96, by + 30, 134, by + 22, 3.4], [84, by + 2, 92, by - 34, 116, by - 52, 2.8]];
+      let bloomAt = '';
+      for (const [x0, y0, x1, y1, x2, y2, w] of limbs) {
+        front += `<path d="M${n(x0)} ${n(y0)}Q${n(x1)} ${n(y1)} ${n(x2)} ${n(y2)}" fill="none" stroke="${ink}" stroke-width="${w}" stroke-linecap="round"/>`;
+        for (let i = 0; i < 9; i++) {
+          const t = rnd(0.3, 1), u = 1 - t;
+          const x = u * u * x0 + 2 * u * t * x1 + t * t * x2 + rnd(-9, 9), y = u * u * y0 + 2 * u * t * y1 + t * t * y2 + rnd(-9, 9), r = rnd(3, 5.4);
+          let f = '';
+          for (let k = 0; k < 5; k++) f += `<ellipse cy="${n(-r * 0.8)}" rx="${n(r * 0.58)}" ry="${n(r * 0.85)}" transform="rotate(${k * 72})"/>`;
+          bloomAt += `<g transform="translate(${n(x)} ${n(y)}) rotate(${n(rnd(0, 72))})" fill="${rnd() > 0.5 ? '#ff9db4' : '#ffc7d3'}">${f}<circle r="${n(r * 0.3)}" fill="#b8324f"/></g>`;
+        }
+      }
+      front += bloomAt;
+    } else if (manga) {
+      // torii standing in the water
+      const k = rnd(0.9, 1.15);
+      front = ridge(196, 26, 46, '#3a1730') + `<path d="M-5 200H210V310H-5Z" fill="${c1}"/><path d="M-5 200H210V310H-5Z" fill="${ink}" opacity=".45"/>`;
+      for (let i = 0; i < 9; i++) { const w = rnd(12, 62) * (1 - i * 0.05); front += `<rect x="${n(mx - w / 2 + rnd(-5, 5))}" y="${n(206 + i * 8)}" width="${n(w)}" height="1.8" rx="1" fill="${c3}" opacity="${n(0.75 - i * 0.06)}"/>`; }
+      front += `<g transform="translate(${n(mx)} 226) scale(${n(k)})" fill="${ink}"><path d="M-62-104Q0-92 62-104L58-93Q0-83-58-93Z"/><path d="M-50-78H50V-71H-50Z"/><path d="M-39-90H-31L-34 0H-43ZM31-90H39L43 0H34Z"/><path d="M-4-92H4V-74H-4Z"/></g>`;
+    } else if (kind === 0) {
+      // city under an open gate
+      disc = false;
+      const lens = (w, h) => `M${n(mx)} ${n(my - h)}Q${n(mx + w)} ${n(my)} ${n(mx)} ${n(my + h)}Q${n(mx - w)} ${n(my)} ${n(mx)} ${n(my - h)}Z`;
+      front = `<path d="${lens(74, 104)}" fill="${c2}" opacity=".28"/><path d="${lens(48, 92)}" fill="${c2}" opacity=".6"/><path d="${lens(30, 82)}" fill="${c3}"/><path d="${lens(15, 60)}" fill="#fff"/>`;
+      for (const [base, fill, lit] of [[205, '#4a1c3c', 0], [232, ink, 1]]) {
+        for (let x = -4; x < 204;) {
+          const w = rnd(13, 27), h = rnd(8, 66), y = base - h;
+          front += `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(310 - y)}" fill="${fill}"/>`;
+          if (lit) for (let k = 0; k < 6; k++) if (rnd() > 0.4) front += `<rect x="${n(x + 3 + (k % 2) * (w - 9))}" y="${n(y + 6 + Math.floor(k / 2) * 9)}" width="3" height="4" fill="${c2}" opacity=".85"/>`;
+          x += w + 1;
+        }
+      }
+    } else if (kind === 1) {
+      // the tower above the clouds
+      const w = 15;
+      front = ridge(206, 34, 48, '#47193a') + `<g fill="${ink}"><path d="M${n(mx - w)} 300L${n(mx - w * 0.62)} ${n(my - 6)}H${n(mx + w * 0.62)}L${n(mx + w)} 300Z"/><path d="M${n(mx - 13)} ${n(my - 6)}L${n(mx)} ${n(my - 62)}L${n(mx + 13)} ${n(my - 6)}Z"/>` +
+        [22, 58, 96].map((y, k) => `<path d="M${n(mx - 17 - k * 3)} ${n(my + y)}h${n(34 + k * 6)}l-5 8h${n(-24 - k * 6)}z"/>`).join('') + '</g>';
+      for (let k = 0; k < 9; k++) front += `<rect x="${n(mx - 5 + (k % 2) * 7)}" y="${n(my + 4 + k * 11)}" width="2.6" height="5" fill="${c3}" opacity=".9"/>`;
+      for (const [y, o] of [[212, 0.35], [234, 0.55], [258, 0.9]]) {
+        let d = `M-10 ${y + 20}`;
+        for (let x = -10; x < 210;) { const cw = rnd(24, 46); d += `a${n(cw / 2)} ${n(cw / 2.6)} 0 0 1 ${n(cw)} 0`; x += cw; }
+        front += `<path d="${d}V310H-10Z" fill="${o > 0.8 ? ink : c1}" opacity="${o}"/>`;
+      }
+    } else {
+      // a blade left on the hill
+      const a = rnd(-9, 9);
+      front = ridge(214, 52, 58, '#47193a') + hill(236, '#2a1024') + `<g transform="translate(${n(mx)} 246) rotate(${n(a)})" fill="${ink}"><path d="M-5-104H5L4 6H-4Z"/><path d="M-22-112Q0-104 22-112L20-104Q0-97-20-104Z"/><rect x="-3" y="-140" width="6" height="32" rx="2"/><circle cy="-143" r="5"/><path d="M-1-100H1V-8H-1Z" fill="${c3}" opacity=".9"/></g>` + hill(250, ink);
+    }
+    let stars = '';
+    for (let i = 0; i < 22; i++) stars += `<circle cx="${n(rnd(0, 200))}" cy="${n(rnd(0, 120))}" r="${n(rnd(0.4, 1.2))}" fill="#fff" opacity="${n(rnd(0.3, 0.9))}"/>`;
+    let petals = '';
+    for (let i = 0; i < 9; i++) petals += `<path d="M0 0Q5-6 9 0Q5 5 0 0Z" fill="#ffc2d0" opacity=".9" transform="translate(${n(rnd(0, 200))} ${n(rnd(40, 285))}) rotate(${n(rnd(0, 360))}) scale(${n(rnd(0.6, 1.2))})"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="400" height="600" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${c0}"/><stop offset=".42" stop-color="${c1}"/><stop offset=".76" stop-color="${c2}"/></linearGradient><radialGradient id="g"><stop offset=".3" stop-color="${c3}" stop-opacity=".75"/><stop offset="1" stop-color="${c2}" stop-opacity="0"/></radialGradient><linearGradient id="m" x2="0" y2="1"><stop stop-color="${c2}" stop-opacity="0"/><stop offset="1" stop-color="${c2}" stop-opacity=".5"/></linearGradient></defs><path d="M0 0H200V300H0Z" fill="url(#s)"/>${stars}<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr * 2.3)}" fill="url(#g)"/>${disc ? `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr)}" fill="${c3}"/>` : ''}<path d="M0 130H200V215H0Z" fill="url(#m)"/>${front}${petals}</svg>`;
+    const src = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    scenes.set(key, src);
+    return src;
   }
-  function posterHtml(s) {
-    const src = posterSrc.get(s.id);
-    return `<div class="poster">${artHtml(s)}${src ? '' : `<span class="ini">${esc(initials(s.name))}</span>`}</div>`;
-  }
+  const coverSrc = (s) => posterSrc.get(s.id) || sceneSrc(s.name, typeOf(s));
+  const artHtml = (s) => `<span class="art"><img src="${esc(coverSrc(s))}" alt="" decoding="async"></span>`;
+  const posterHtml = (s) => `<div class="poster">${artHtml(s)}</div>`;
 
   async function openUrl(url) {
     if (!url) return toast('No link for this series');
@@ -272,11 +345,12 @@
     list.sort((a, b) => (isToday(b) - isToday(a)) || cmp(a, b));
     return list;
   }
-  // The series on the splash panel: out today, else the last one read that still has chapters waiting.
-  function featured(list) {
-    if (sort !== 'updated' || query || searching || dayFilter != null) return null;
+  // What the 3D showcase holds: out today first, then the ones with chapters waiting.
+  function showcase(list) {
+    if (sort !== 'updated' || query || searching || dayFilter != null) return [];
     const reading = list.filter((s) => s.status === 'reading');
-    return reading.find((s) => isToday(s) || (!s.hiatus && !s.caughtUp)) || reading[0] || null;
+    const ready = reading.filter((s) => isToday(s) || (!s.hiatus && !s.caughtUp));
+    return (ready.length ? ready : reading).slice(0, 8);
   }
 
   function renderFilters() {
@@ -303,9 +377,8 @@
     const now = new Date().getDay();
     week.innerHTML = DAY_ORDER.map((d) => {
       const on = timed.filter((s) => s.releaseDay === d);
-      const stack = on.slice(0, 3).map((s, i, a) => [s, a.length - 1 - i]).reverse();
       return `<button data-day="${d}" class="${d === now ? 'now' : ''} ${dayFilter === d ? 'on' : ''}" aria-pressed="${dayFilter === d}" aria-label="${DAY_LONG[d]}, ${on.length} series">
-        <span class="stack ${on.length ? '' : 'none'}">${stack.map(([s, n]) => posterHtml(s).replace('class="poster"', `class="poster" style="--n:${n}"`)).join('')}</span>${d === now ? 'Today' : DAY_SHORT[d]}</button>`;
+        <span class="moon">${on.length ? artHtml(on[0]) : ''}${on.length > 1 ? `<em>${on.length}</em>` : ''}</span>${d === now ? 'Today' : DAY_SHORT[d]}</button>`;
     }).join('');
   }
 
@@ -313,105 +386,119 @@
 
   const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
   const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '');
-  const stampHtml = (s) => (s.hiatus ? '<span class="stamp">HIATUS</span>' : '');
+  // The word printed when a magazine puts a series on hold.
+  const stampHtml = (s) => (s.hiatus ? `<span class="rest">${typeOf(s) === 'manhwa' ? '<i lang="ko">휴재</i>' : '<i lang="ja">休載</i>'}Hiatus</span>` : '');
   const hitHtml = (s) => `<button class="hit" data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"></button>`;
   const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
   const plusHtml = (s) => `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
   // data-id for clicks, --vt so the item can travel between layouts.
-  const attrs = (s, i, animate, style = '', from = 0) =>
-    `data-id="${s.id}" data-vt style="--vt:v-${s.id};${style}${animate ? `--i:${Math.min(i, 10)};--from:${from}px` : ''}"`;
-  const cls = (s, animate) => (s.hiatus ? ' on-break' : '') + (animate ? ' enter' : '');
+  const attrs = (s, i, animate) => `data-id="${s.id}" data-vt style="--vt:v-${s.id};${animate ? `--i:${i}` : ''}"`;
+  const cls = (s, i, animate) => (s.hiatus ? ' on-break' : '') + (isToday(s) ? ' today-ring' : '') + (animate && i < 6 ? ' enter' : '');
+  const foil = (s) => (s.rating >= 4.5 ? ' foil' : '');
 
-  function splashHtml(s) {
-    const site = C.siteName(hostOfSeries(s));
-    return `<section class="splash${s.hiatus ? ' on-break' : ''}" data-id="${s.id}" data-vt style="--vt:v-${s.id}">
-      ${artHtml(s)}<span class="scrim"></span>${hitHtml(s)}
-      <div class="body">
-        ${tagHtml(s)}
-        ${numHtml(s.chapter)}
-        <h2>${esc(s.name)}</h2>
-        <p class="sub"><span>Last read ${relTime(readTime(s))}</span>${site ? `<span>${esc(site)}</span>` : ''}${ratingHtml(s)}</p>
-        <div class="acts">
-          <button class="cta" data-act="open">Read chapter ${esc(s.chapter)}</button>
-          <button class="cta alt" data-act="inc" aria-label="Next chapter">+1</button>
-          <button class="cta more2" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
-        </div>
-      </div>
-    </section>`;
-  }
-
-  // Lays the shelf out like a manga page: rows of one or two panels whose
-  // gutters tilt. Neighbouring edges share the same slope so the gap stays even.
-  const GAP = 7;
-  function panelsHtml(list, animate) {
-    const two = [[0.57, 0.46], [0.44, 0.54], [0.45, 0.53], [0.56, 0.47]]; // split at top, bottom
-    const tilt = [18, -22, 14, -16];
-    const rows = [];
-    for (let i = 0, r = 0; i < list.length; r++) {
-      const n = r % 3 === 1 || list.length - i === 1 ? 1 : 2;
-      rows.push(list.slice(i, i + n));
-      i += n;
-    }
-    let k = 0;
-    const at = (d, f) => (d > 0 ? d * f : -d * (1 - f)); // drop of the gutter at x = f
-    return rows.map((row, r) => {
-      const dt = r === 0 ? -14 : tilt[(r - 1) % 4];
-      const db = r === rows.length - 1 ? 0 : tilt[r % 4];
-      const top = (f) => at(dt, f);
-      const bot = (f) => Math.abs(db) - at(db, f);
-      const [st, sb] = two[r % 4];
-      const h = row.length === 1 ? 200 : 250;
-      const html = row.map((s, i) => {
-        const wide = row.length === 1;
-        // Box in row fractions, then its slanted left/right edges inside that box.
-        const x0 = wide || i === 0 ? 0 : Math.min(st, sb);
-        const x1 = wide || i === 1 ? 1 : Math.max(st, sb);
-        const w = x1 - x0;
-        const [lt, lb] = i === 0 ? [0, 0] : [st, sb];
-        const [rt, rb] = wide || i === 1 ? [1, 1] : [st, sb];
-        const pc = (f) => (((f - x0) / w) * 100).toFixed(2) + '%';
-        const gl = i === 0 ? 0 : GAP / 2, gr = wide || i === 1 ? 0 : GAP / 2;
-        const px = (v) => v.toFixed(1) + 'px';
-        const poly = [
-          `calc(${pc(lt)} + ${gl}px) ${px(top(lt))}`, `calc(${pc(rt)} - ${gr}px) ${px(top(rt))}`,
-          `calc(${pc(rb)} - ${gr}px) calc(100% - ${px(bot(rb))})`, `calc(${pc(lb)} + ${gl}px) calc(100% - ${px(bot(lb))})`,
-        ].join(',');
-        const inv = (f) => ((1 - (f - x0) / w) * 100).toFixed(2) + '%';
-        const style = `left:${(x0 * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;clip-path:polygon(${poly});` +
-          `--lt:${pc(lt)};--lb:${pc(lb)};--rt:${inv(rt)};--rb:${inv(rb)};` +
-          `--it:${px(Math.max(top(lt), top(rt)))};--ib:${px(Math.max(bot(lb), bot(rb)))};`;
-        const out = `<article class="panel${wide ? ' wide' : ''}${cls(s, animate)}" ${attrs(s, k, animate, style, wide ? 60 : i ? 60 : -60)}>
-          ${artHtml(s)}<span class="scrim"></span>${stampHtml(s)}${hitHtml(s)}
-          ${numHtml(s.chapter)}
-          <span class="cap">${tagHtml(s)}<span class="title">${esc(s.name)}</span><span class="foot">${ratingHtml(s)}<span class="meta">${relTime(readTime(s))}</span></span></span>
-          ${dotsHtml(s)}${plusHtml(s)}
-        </article>`;
-        k++;
-        return out;
-      }).join('');
-      return `<div class="prow" style="height:${h}px;${r ? `margin-top:${GAP - Math.abs(dt)}px` : ''}">${html}</div>`;
-    }).join('');
-  }
-
-  const tileHtml = (s, i, animate) => `<article class="tile${cls(s, animate)}" ${attrs(s, i, animate)}>
-      <div class="cover">${artHtml(s)}${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}${numHtml(s.chapter)}${dotsHtml(s)}${plusHtml(s)}</div>
-      <div class="title">${esc(s.name)}</div>
-      <div class="meta">${relTime(readTime(s))}</div>${ratingHtml(s)}
+  const tileHtml = (s, i, animate) => {
+    const cap = view === 'gallery';
+    const text = `<span class="title">${esc(s.name)}</span>`;
+    const meta = `<span class="meta">${relTime(readTime(s))}</span>`;
+    return `<article class="tile${cls(s, i, animate)}" ${attrs(s, i, animate)}>
+      <div class="cover${foil(s)}">${artHtml(s)}<span class="veil"></span><span class="rim"></span>${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}
+        ${cap ? `<div class="cap">${text}${chHtml(s)}${ratingHtml(s)}${meta}</div>` : chHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
+      ${cap ? '' : text + meta}
     </article>`;
+  };
 
   function rowHtml(s, i, animate) {
     const meta = [relTime(readTime(s)), C.siteName(hostOfSeries(s)) || 'no link'];
     if (filter === 'all' && s.status !== 'reading') meta.unshift(statusLabel(s.status));
-    return `<article class="row${cls(s, animate)}" ${attrs(s, i, animate)}>
-      ${hitHtml(s)}${posterHtml(s)}
+    return `<article class="row${cls(s, i, animate)}" ${attrs(s, i, animate)}>
+      ${hitHtml(s)}<div class="poster${foil(s)}">${artHtml(s)}</div>
       <div class="info"><div class="title">${esc(s.name)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
-        ${s.hiatus ? '<span class="tag hiatus">HIATUS</span> ' : ''}${tagHtml(s)}</div>
-      ${numHtml(s.chapter)}${plusHtml(s)}${dotsHtml(s)}
+        ${s.hiatus ? '<span class="tag hiatus">Hiatus</span> ' : ''}${tagHtml(s)}</div>
+      ${chHtml(s)}${plusHtml(s)}${dotsHtml(s)}
     </article>`;
   }
 
+  // ---------- 3D showcase ----------
+  const Hero = {
+    ids: [], key: '', at: -1, raf: 0,
+    draw(items) {
+      const root = $('#hero');
+      root.className = items.length ? 'hero' : 'hidden';
+      Hero.ids = items.map((s) => s.id);
+      if (!items.length) { Hero.key = ''; root.innerHTML = ''; return setAmbient(null); }
+      const key = JSON.stringify(items.map((s) => [s.id, s.name, s.poster, s.rating, typeOf(s), s.hiatus]));
+      if (key !== Hero.key) {
+        Hero.key = key;
+        Hero.at = -1;
+        root.innerHTML = `<div class="hscroll">${items.map((s, i) => `<div class="hcard${s.hiatus ? ' on-break' : ''}"><div class="hc">
+            <span class="halo glow"></span><span class="halo"></span>
+            <div class="face${foil(s)}">${artHtml(s)}<span class="vlabel" lang="${typeOf(s) === 'manhwa' ? 'ko">만화' : 'ja">漫画'}</span>${stampHtml(s)}<span class="rim"></span></div>
+            <span class="dim"></span><button data-hero="${i}" data-id="${s.id}" aria-label="${esc(s.name)}"></button>
+          </div></div>`).join('')}</div><div class="hinfo"></div>`;
+        const sc = $('.hscroll', root);
+        sc.addEventListener('scroll', () => { if (!Hero.raf) Hero.raf = requestAnimationFrame(Hero.place); }, { passive: true });
+        sc.onclick = (e) => {
+          const b = e.target.closest('[data-hero]');
+          if (!b) return;
+          const i = Number(b.dataset.hero);
+          const s = series.find((x) => x.id === b.dataset.id);
+          if (i === Hero.at) openSeries(s);
+          else sc.scrollTo({ left: i * b.offsetWidth, behavior: 'smooth' });
+        };
+      }
+      Hero.place(true);
+    },
+    // Turns each cover towards the middle, depending on how far it is from it.
+    place(force) {
+      Hero.raf = 0;
+      const sc = $('#hero .hscroll');
+      if (!sc) return;
+      const cards = sc.children;
+      const w = cards[0].offsetWidth || 1;
+      const pos = sc.scrollLeft / w;
+      for (let i = 0; i < cards.length; i++) {
+        const d = Math.max(-3, Math.min(3, i - pos)), a = Math.abs(d), n = Math.min(1, a);
+        cards[i].style.zIndex = 20 - Math.round(a * 4);
+        const c = cards[i].firstElementChild;
+        c.style.transform = `perspective(900px) translate3d(${(-d * 21).toFixed(2)}%,0,${(-n * 130 - a * 30).toFixed(1)}px) rotateY(calc(${(-Math.sign(d) * n * 42).toFixed(2)}deg + var(--ty, 0) * 1deg)) rotateX(calc(var(--tx, 0) * 1deg))`;
+        c.style.setProperty('--dim', (n * 0.5).toFixed(3));
+      }
+      const at = Math.max(0, Math.min(cards.length - 1, Math.round(pos)));
+      if (at === Hero.at && force !== true) return;
+      const moved = at !== Hero.at;
+      Hero.at = at;
+      const s = series.find((x) => x.id === Hero.ids[at]);
+      if (!s) return;
+      const site = C.siteName(hostOfSeries(s));
+      $('#hero .hinfo').innerHTML = `<div class="${moved ? 'swap' : ''}">${chHtml(s)}
+        <h2>${esc(s.name)}</h2>
+        <p class="sub">${tagHtml(s)}<span>${relTime(readTime(s))}</span>${site ? `<span>${esc(site)}</span>` : ''}${ratingHtml(s)}</p></div>
+        <div class="acts" data-id="${s.id}">
+          <button class="orb" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
+          <button class="cta" data-act="open">Read chapter ${esc(s.chapter)}</button>
+          <button class="orb" data-act="inc" aria-label="Next chapter">+1</button>
+        </div>`;
+      setAmbient(s);
+    },
+  };
+
+  // The whole backdrop takes the colours of the cover in front.
+  let ambient = '';
+  function setAmbient(s) {
+    const src = s ? coverSrc(s) : '';
+    if (src === ambient) return;
+    ambient = src;
+    const sky = $('#sky');
+    sky.querySelectorAll('.amb').forEach((x) => { x.classList.add('bye'); setTimeout(() => x.remove(), 900); });
+    if (!src) return;
+    const d = document.createElement('div');
+    d.className = 'amb';
+    d.innerHTML = `<img src="${esc(src)}" alt="">`;
+    sky.appendChild(d);
+  }
+
   // keep: leave every series where it is (after +1), so a second tap hits the same one.
-  let shown = { order: [], top: null };
+  let shown = { order: [], hero: [] };
   function draw({ animate = false, keep = false } = {}) {
     renderFilters();
     const list = visible();
@@ -419,21 +506,19 @@
       const pos = new Map(shown.order.map((id, i) => [id, i]));
       list.sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1));
     }
-    const top = (keep && list.find((s) => s.id === shown.top)) || (keep && !shown.top ? null : featured(list));
-    shown = { order: list.map((s) => s.id), top: top && top.id };
-    const rest = top ? list.filter((s) => s !== top) : list;
-    $('#splash').innerHTML = top ? splashHtml(top) : '';
-    document.body.classList.toggle('has-splash', !!top);
+    const hero = keep ? shown.hero.map((id) => list.find((s) => s.id === id)).filter(Boolean) : showcase(list);
+    shown = { order: list.map((s) => s.id), hero: hero.map((s) => s.id) };
+    if (!keep) Hero.key = '';
+    Hero.draw(hero);
     const shelf = $('#shelf');
     shelf.className = view;
-    shelf.innerHTML = view === 'panels' ? panelsHtml(rest, animate)
-      : rest.map((s, i) => (view === 'grid' ? tileHtml : rowHtml)(s, i, animate)).join('');
+    shelf.innerHTML = list.map((s, i) => (view === 'list' ? rowHtml : tileHtml)(s, i, animate)).join('');
 
     const empty = $('#empty');
     empty.classList.toggle('hidden', list.length > 0);
     if (series.length === 0) {
-      empty.innerHTML = `<div class="frames"><i><span class="art-bg p1" style="--h:372"></span></i><i><span class="art-bg p0" style="--h:340"></span></i><i><span class="art-bg p2" style="--h:385"></span></i></div>
-        <b>The first page is blank</b>Tap Add and paste a link to the chapter you’re on. The app works out the rest.`;
+      empty.innerHTML = `<div class="frame"><span class="art"><img src="${sceneSrc('first page', 'manga')}" alt=""></span></div>
+        <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
       empty.innerHTML = query ? `Nothing matches “${esc(query)}”.`
         : dayFilter != null ? `No releases on ${DAY_LONG[dayFilter]} here.` : 'No series here yet.';
@@ -461,14 +546,25 @@
     render({ keep });
   }
 
-  // Short manga-style impact frame with the new chapter number. Never blocks taps.
-  function impact(ch) {
-    document.querySelectorAll('.impact').forEach((x) => x.remove());
+  // An ink circle closes around the new number and petals scatter. Never blocks taps.
+  function bloom(s, from, to) {
+    document.querySelectorAll('.bloom').forEach((x) => x.remove());
+    if (!fx || calm()) return;
     const el = document.createElement('div');
-    el.className = 'impact';
-    el.innerHTML = numHtml(ch);
+    el.className = 'bloom';
+    el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="enso" x2="1" y2="1"><stop stop-color="#ffd09a"/><stop offset=".5" stop-color="#ff7a5c"/><stop offset="1" stop-color="#ff4f8b"/></linearGradient></defs>
+      <path pathLength="100" stroke-width="9" d="M118 17A85 85 0 1 1 82 17"/><path pathLength="100" stroke-width="3.500" opacity=".75" d="M124 25A78 78 0 1 1 74 28"/><path pathLength="100" stroke-width="1.600" opacity=".6" d="M132 12A93 93 0 1 1 66 14"/></svg>
+      ${chHtml(s, from, 'old')}${chHtml(s, to, 'new')}${'<u></u>'.repeat(22)}`;
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 850);
+    el.querySelectorAll('u').forEach((u, i) => {
+      const a = (i / 22) * Math.PI * 2 + Math.random(), r = 150 + Math.random() * 190, k = 0.5 + Math.random();
+      u.animate([
+        { transform: `translate(${Math.cos(a) * 60}px,${Math.sin(a) * 60}px) scale(0)`, opacity: 0 },
+        { opacity: 1, offset: 0.25 },
+        { transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r + 90}px) rotate(${300 + Math.random() * 400}deg) scale(${k})`, opacity: 0 },
+      ], { duration: 1150, delay: 90, easing: 'cubic-bezier(.15,.7,.4,1)', fill: 'both' });
+    });
+    setTimeout(() => el.remove(), 1250);
   }
 
   // ---------- coming back from Chrome ----------
@@ -491,8 +587,8 @@
     const s = series.find((x) => x.id === r.id);
     if (!s || s.chapter !== r.chapter || away > 12 * 36e5) return;
     const el = $('#ask');
-    el.innerHTML = `<p><small>${esc(s.name)}</small>Finished chapter ${esc(s.chapter)}?</p>
-      <div><button class="cta no" type="button">Not yet</button><button class="cta" type="button">Yes, go to ${esc(C.nextChapter(s.chapter))}</button></div>`;
+    el.innerHTML = `<div class="who">${posterHtml(s)}<p><small>${esc(s.name)}</small>Finished chapter ${esc(s.chapter)}?</p></div>
+      <div class="acts"><button class="no" type="button">Not yet</button><button class="cta" type="button">Yes, go to ${esc(C.nextChapter(s.chapter))}</button></div>`;
     hideToast();
     el.classList.remove('hidden');
     const [no, yes] = el.querySelectorAll('button');
@@ -504,7 +600,7 @@
     hideAsk();
     const before = { chapter: s.chapter, updatedAt: s.updatedAt, readAt: s.readAt };
     const next = C.nextChapter(s.chapter);
-    impact(next);
+    bloom(s, s.chapter, next);
     patchSeries(s.id, { chapter: next, readAt: Date.now() }, { keep: true });
     if (navigator.vibrate) navigator.vibrate([10, 40, 22]);
     const note = s.template ? '' : ' · update the link from Edit';
@@ -629,15 +725,17 @@
       const d = wireDetect(root, '#fUrl', '#fCh', '#fDetect');
       const urlInput = $('#fUrl', root);
       const nameInput = $('#fName', root);
+      let type = typeFilter === 'all' ? 'manga' : typeFilter;
       const drawPoster = () => {
         const name = nameInput.value.trim();
-        $('#aPoster', root).innerHTML = `<div class="poster"><span class="art-bg p${hash(name) % 3}" style="--h:${hue(name)}">${pendingPoster ? `<img src="${pendingPoster}" alt="">` : ''}</span>${pendingPoster ? '' : `<span class="ini">${esc(initials(name))}</span>`}</div>`;
+        $('#aPoster', root).innerHTML = `<div class="poster"><span class="art"><img src="${pendingPoster || sceneSrc(name, type)}" alt=""></span></div>`;
       };
       drawPoster();
       nameInput.addEventListener('input', drawPoster);
-      let type = typeFilter === 'all' ? 'manga' : typeFilter;
+
       root.querySelectorAll('#aType [data-t]').forEach((b) => (b.onclick = () => {
         type = b.dataset.t;
+        drawPoster();
         root.querySelectorAll('#aType [data-t]').forEach((x) => x.classList.toggle('on', x === b));
       }));
       $('#aPick', root).onclick = async () => { const p = await pickImage(); if (p) { pendingPoster = p; drawPoster(); } };
@@ -705,7 +803,7 @@
       <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
       <div class="toggles">
         <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I’m on the latest released chapter</small></span><i class="sw"></i></button>
-        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>Stamps the cover: the series is on a break</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic" lang="ja">休</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
       </div>
 
       <h3>New chapter day</h3>
@@ -926,7 +1024,7 @@
   }
 
   const LOOKS = [
-    { id: 'panels', label: 'Panels', art: 'M0 0h52l-8 34H0zM56 0h44v30l-52 4zM0 38l100-4v34H0z' },
+    { id: 'gallery', label: 'Gallery', art: 'M0 0h46v44H0zM54 12h46v44H54zM0 51h46v18H0zM54 63h46v6H54z' },
     { id: 'grid', label: 'Grid', art: 'M0 0h30v32H0zM35 0h30v32H35zM70 0h30v32H70zM0 37h30v32H0zM35 37h30v32H35zM70 37h30v32H70z' },
     { id: 'list', label: 'List', art: 'M0 0h14v19H0zM20 3h52v5H20zM20 12h32v4H20zM84 5h16v9H84zM0 25h14v19H0zM20 28h44v5H20zM20 37h36v4H20zM84 30h16v9H84zM0 50h14v19H0zM20 53h56v5H20zM20 62h28v4H20zM84 55h16v9H84z' },
   ];
@@ -953,8 +1051,16 @@
       <h2>Menu</h2>
       <button class="menu-item" id="mSites"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17c-5-5-5-12 0-17"/></svg></span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
       <button class="menu-item" id="mUpdate"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${update ? 'M12 4v11m-5-5 5 5 5-5M5 20h14' : 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5'}"/></svg></span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
+      <button class="menu-item ${fx ? 'sw-on' : ''}" id="mFx" aria-pressed="${fx}"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.500l2.200 6.300 6.300 2.200-6.300 2.200L12 20.500l-2.200-6.300L3.500 12l6.300-2.200z"/></svg></span><span><b>Petals and effects</b><small>Turn off to save battery</small></span><i class="sw"></i></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
+      $('#mFx', root).onclick = (e) => {
+        fx = !fx;
+        setPref('fx', fx ? 'on' : 'off');
+        e.currentTarget.classList.toggle('sw-on', fx);
+        e.currentTarget.setAttribute('aria-pressed', fx);
+        applyFx();
+      };
       $('#mUpdate', root).onclick = () => {
         closeSheet();
         if (update) installUpdate();
@@ -962,6 +1068,68 @@
       };
     });
   }
+
+  // ---------- petals on the wind, and covers that lean with the phone ----------
+  const Petals = {
+    on: false, list: [], last: 0,
+    start() { if (!Petals.on) { Petals.on = true; Petals.last = 0; requestAnimationFrame(Petals.frame); } },
+    stop() { Petals.on = false; },
+    frame(t) {
+      if (!Petals.on) return;
+      requestAnimationFrame(Petals.frame);
+      if (sheetOpen()) return;
+      const cv = $('#petals');
+      const W = window.innerWidth, H = window.innerHeight;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      const dt = Math.min(50, t - (Petals.last || t)) / 1000;
+      Petals.last = t;
+      const make = (y) => ({ x: Math.random() * W * 1.4, y, z: 0.5 + Math.random() * 0.9, r: Math.random() * 6, f: Math.random() * 6, v: 0.6 + Math.random() });
+      while (Petals.list.length < 20) Petals.list.push(make(Math.random() * H));
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, W, H);
+      const wind = 16 + Math.sin(t / 3100) * 14;
+      Petals.list.forEach((p, i) => {
+        p.y += dt * 30 * p.z;
+        p.x -= dt * (wind * p.z + Math.sin(t / 900 + p.f) * 14);
+        p.r += dt * p.v;
+        if (p.y > H + 20 || p.x < -20) { Petals.list[i] = make(-20); return; }
+        g.save();
+        g.translate(p.x, p.y);
+        g.rotate(p.r);
+        g.scale(p.z, p.z * (0.35 + 0.65 * Math.abs(Math.cos(t / 1100 * p.v + p.f)))); // flutter
+        g.globalAlpha = 0.35 + p.z * 0.35;
+        g.fillStyle = i % 3 ? '#ffb3c4' : '#ffc9a0';
+        g.beginPath();
+        g.moveTo(0, -8);
+        g.bezierCurveTo(8, -5, 7, 5, 0, 9);
+        g.bezierCurveTo(-7, 5, -8, -5, 0, -8);
+        g.fill();
+        g.restore();
+      });
+    },
+  };
+  function applyFx() {
+    document.body.classList.toggle('calm', !fx);
+    if (fx && !calm() && !document.hidden) Petals.start(); else Petals.stop();
+    if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); }
+  }
+  let rest = null, tiltRaf = 0;
+  window.addEventListener('deviceorientation', (e) => {
+    if (!fx || e.beta == null || e.gamma == null || calm() || window.scrollY > 500) return;
+    // The resting pose follows slowly, so any way of holding the phone counts as straight.
+    if (!rest) rest = { b: e.beta, g: e.gamma };
+    rest.b += (e.beta - rest.b) * 0.02;
+    rest.g += (e.gamma - rest.g) * 0.02;
+    if (tiltRaf) return;
+    const lim = (v) => Math.max(-14, Math.min(14, v));
+    const x = lim((rest.b - e.beta) * 0.6), y = lim((e.gamma - rest.g) * 0.6);
+    tiltRaf = requestAnimationFrame(() => {
+      tiltRaf = 0;
+      const h = $('#hero').style;
+      h.setProperty('--tx', x.toFixed(2));
+      h.setProperty('--ty', y.toFixed(2));
+    });
+  });
 
   // ---------- updates ----------
   // Only runs when the user taps the update button; never on its own.
@@ -1085,7 +1253,7 @@
   $('#searchBtn').onclick = openSearch;
   $('#searchClose').onclick = () => { closeSearch(); render({ morph: true }); };
   $('#search').addEventListener('input', (e) => { query = e.target.value; draw(); });
-  window.addEventListener('scroll', () => $('#top').classList.toggle('solid', window.scrollY > 60), { passive: true });
+  window.addEventListener('scroll', () => $('#top').classList.toggle('solid', window.scrollY > 30), { passive: true });
 
   $('#addBtn').onclick = addSheet;
   $('#lookBtn').onclick = lookSheet;
@@ -1102,10 +1270,14 @@
       else Plugins.App.exitApp();
     });
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden || !series.length || sheetOpen()) return; render(); askFinished(); });
+  window.addEventListener('resize', () => Hero.place());
+  document.addEventListener('visibilitychange', () => {
+    applyFx();
+    if (document.hidden || !series.length || sheetOpen()) return; render(); askFinished(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 
   // ---------- start: intro animation + data load ----------
+  applyFx();
   function playIntro() {
     const intro = $('#intro');
     document.body.classList.add('intro-on');
@@ -1117,10 +1289,10 @@
         intro.classList.add('out');
         document.body.classList.remove('intro-on');
         resolve();
-        setTimeout(() => intro.remove(), 600);
+        setTimeout(() => intro.remove(), 900);
       };
       intro.addEventListener('click', finish);
-      setTimeout(finish, calm() ? 200 : 1750);
+      setTimeout(finish, calm() ? 200 : 2050);
     });
   }
 

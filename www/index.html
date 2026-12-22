@@ -8,13 +8,21 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="sky" aria-hidden="true"></div>
+  <canvas id="petals" aria-hidden="true"></canvas>
+
   <!-- Launch animation -->
   <div id="intro" class="intro" aria-hidden="true">
-    <i class="a"><span class="art-bg p1" style="--h:372"></span></i>
-    <i class="b"><span class="art-bg p0" style="--h:340"></span></i>
-    <i class="c"><span class="art-bg p2" style="--h:385"></span></i>
-    <i class="d"><span class="art-bg p0" style="--h:355"></span></i>
-    <div class="word">Manga<span>Tracker</span></div>
+    <i class="stars"></i>
+    <div class="disc"></div>
+    <svg viewBox="0 0 400 300" preserveAspectRatio="none">
+      <path fill="#7d2c45" d="M0 130 60 95 105 120 170 52 200 34 232 56 290 118 340 92 400 128V320H0z"/>
+      <path fill="#4a1a33" d="M0 190 55 160 120 188 185 150 250 186 320 146 400 182V320H0z"/>
+      <path fill="#1c0f1b" d="M0 236Q90 204 180 232T400 216V320H0z"/>
+    </svg>
+    <div class="side" lang="ja">漫画<span lang="ko">만화</span></div>
+    <div class="name"><span style="--n:0">M</span><span style="--n:1">a</span><span style="--n:2">n</span><span style="--n:3">g</span><span style="--n:4">a</span><b><span style="--n:5">T</span><span style="--n:6">r</span><span style="--n:7">a</span><span style="--n:8">c</span><span style="--n:9">k</span><span style="--n:10">e</span><span style="--n:11">r</span></b></div>
+    <u style="left:38%;animation-delay:-0.5s;scale:0.8"></u><u style="left:62%;animation-delay:-0.9s;scale:1.1"></u><u style="left:85%;animation-delay:-0.3s;scale:0.7"></u><u style="left:104%;animation-delay:-1.1s;scale:1"></u><u style="left:120%;animation-delay:-0.7s;scale:1.3"></u><u style="left:74%;animation-delay:-1.5s;scale:0.9"></u><u style="left:135%;animation-delay:-1.3s;scale:0.8"></u><u style="left:96%;animation-delay:0.1s;scale:1.2"></u>
   </div>
 
   <header class="top" id="top">
@@ -32,7 +40,7 @@
   </header>
 
   <main id="home">
-    <div id="splash"></div>
+    <section id="hero" aria-label="Continue reading"></section>
     <div id="updateBar" class="update-bar hidden"></div>
     <nav class="week hidden" id="week" aria-label="Release days"></nav>
     <nav class="chips" id="filters" aria-label="Status filter"></nav>
@@ -42,9 +50,9 @@
 
   <nav class="dock" aria-label="Actions">
     <button id="searchBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>Search</button>
-    <button id="lookBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 3h10l-2.500 9H3zM15 3h6v9h-8.500zM3 14h18v7H3z"/></svg>Layout</button>
+    <button id="lookBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="3.500" width="7" height="10" rx="2.200"/><rect x="13.500" y="3.500" width="7" height="6" rx="2.200"/><rect x="4" y="16.500" width="7" height="4" rx="1.800"/><rect x="13.500" y="12.500" width="7" height="8" rx="2.200"/></svg>Layout</button>
     <button id="menuBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Menu</button>
-    <button class="add" id="addBtn"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"><path d="M12 5v14M5 12h14"/></svg>Add</button>
+    <button class="add" id="addBtn" aria-label="Add series"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   </nav>
 
   <div id="sheetWrap" class="sheet-wrap hidden">
