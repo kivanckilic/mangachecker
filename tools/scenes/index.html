@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf-8"><title>Scene renderer</title><body style="margin:0;background:#111;color:#ccc;font:14px system-ui"><div id="s">ready</div><div id="v" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+<script src="looks.js"></script>
+<script src="paint.js"></script>
+<script>
+// Renders the shader in small tiles (so the GPU never stalls), then adds bloom.
+const show = (c, h = 760) => { c.style.height = h + 'px'; document.getElementById('v').append(c); };
+async function program(scene) {
+  const src = await (await fetch('scene.glsl')).text();
+  const cv = document.createElement('canvas'); cv.width = cv.height = +(new URLSearchParams(location.search).get('tile') || 80);
+  const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
+  const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+  const p = gl.createProgram(), f = mk(gl.FRAGMENT_SHADER, `#version 300 es\n#define SCENE ${scene}\n` + src);
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, '#version 300 es\nlayout(location=0) in vec2 a;flat out vec2 O;void main(){O=a;gl_Position=vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.,0,1);}')); gl.attachShader(p, f); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(f) || gl.getProgramInfoLog(p));
+  window.GL = gl; gl.useProgram(p); gl.bindVertexArray(gl.createVertexArray());
+  return { scene, gl, cv, u: (n) => gl.getUniformLocation(p, n) };
+}
+async function raw(pr, W, H, mode = 0, look = LOOKS[pr.scene]) {
+  const { gl, cv, u } = pr, S = cv.width, out = document.createElement('canvas'); out.width = W; out.height = H; const x = out.getContext('2d');
+  gl.uniform2f(u('R'), W, H); gl.uniform1i(u('MODE'), mode); setLook(gl, u, look); gl.viewport(0, 0, S, S);
+  const px = new Uint8Array(S * S * 4), row = S * 4;
+  let last = performance.now();
+  for (let y = 0; y < H; y += S) for (let i = 0; i < W; i += S) {
+    gl.vertexAttrib2f(0, i, y); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.readPixels(0, 0, S, S, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const im = new ImageData(S, S); for (let k = 0; k < S; k++) im.data.set(px.subarray((S - 1 - k) * row, (S - k) * row), k * row);
+    x.putImageData(im, i, H - y - S);
+    if (performance.now() - last > 60) { await new Promise((r) => setTimeout(r)); last = performance.now(); }
+  }
+  return out;
+}
+function finish(src, W, H, glow = 0.38) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, H);
+  const b = document.createElement('canvas'); b.width = W; b.height = H; const y = b.getContext('2d');
+  y.filter = `brightness(.62) contrast(3) blur(${W / 45}px)`; y.drawImage(c, 0, 0);
+  x.globalCompositeOperation = 'screen'; x.globalAlpha = glow; x.drawImage(b, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  return c;
+}
+async function test(ids, W = 420, H = 840, h = 640) { const log = []; document.getElementById('v').innerHTML = ''; await Promise.all(ids.map(async (i) => { try { const a = performance.now(); const p = await program(i); const b = performance.now(); show(finish(await raw(p, W, H), W, H), h); log.push([i, Math.round(b - a), Math.round(performance.now() - b)]); } catch (e) { log.push(String(e.message).slice(0, 900)); } })); return log; }
+const save = (c, name, q = 0.86) => new Promise((r) => c.toBlob(async (b) => { await fetch(name, { method: 'POST', body: b }); r(b.size); }, name.endsWith('jpg') ? 'image/jpeg' : 'image/webp', q));
+</script>
+<script>
+// ?s=0&w=420&h=840&name=p  renders one scene unattended and posts it to the server.
+(async () => {
+  const q = new URLSearchParams(location.search); if (!q.has('s')) return;
+  const s = +q.get('s'), W = +(q.get('w') || 420), H = +(q.get('h') || 840), ss = +(q.get('ss') || 1), name = q.get('name') || 'p';
+  let msg;
+  try {
+    const a = performance.now(), p = await program(s), b = performance.now();
+    if (q.has('final')) {
+      const name = LOOKS[s].name, sizes = [];
+      const big = (src, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); return c; };
+      const b = big(await raw(p, 1600, 3200), 800, 1600); paint(name, b); sizes.push(await save(finish(b, 800, 1600), `/${name}.webp`, 0.8));
+      // map: nearness in red, water in green, clouds in blue; painted things count as near and still
+      const m = big(await raw(p, 480, 960, 1), 240, 480), f = document.createElement('canvas'); f.width = 240; f.height = 480; paint(name, f, true);
+      const fx = f.getContext('2d'); fx.globalCompositeOperation = 'source-in'; fx.fillStyle = 'rgb(205,0,0)'; fx.fillRect(0, 0, 240, 480); m.getContext('2d').drawImage(f, 0, 0); sizes.push(await save(m, `/${name}-map.webp`, 0.75));
+      for (let i = 0; i < COVERS.length; i++) if (COVERS[i][0] === s) {
+        const [, change, top, flip, hue] = COVERS[i], v = big(await raw(p, 880, 1760, 0, { ...LOOKS[s], ...change }), 440, 880); paint(name, v);
+        const done = finish(v, 440, 880), c = document.createElement('canvas'); c.width = 440; c.height = 660; const x = c.getContext('2d'); if (flip) { x.translate(440, 0); x.scale(-1, 1); } if (hue) x.filter = `hue-rotate(${hue}deg)`; x.drawImage(done, 0, -Math.min(top, 0.25) * 880, 440, 880);
+        sizes.push(await save(c, `/c${i}.webp`, 0.78));
+      }
+      throw new Error('final ok, bytes ' + sizes.join(' ') + ` in ${Math.round(performance.now() - a)} ms`);
+    }
+    const base = document.createElement('canvas'); base.width = W; base.height = H; const bx = base.getContext('2d'); bx.imageSmoothingQuality = 'high';
+    bx.drawImage(await raw(p, W * ss, H * ss), 0, 0, W, H); if (!q.has('bare')) paint(LOOKS[s].name, base);
+    const c = finish(base, W, H);
+    await save(c, `/${name}${s}.${q.get('ext') || 'jpg'}`, 0.9);
+    msg = `done, compile ${Math.round(b - a)} ms, draw ${Math.round(performance.now() - b)} ms`;
+  } catch (e) { msg = 'ERR ' + String(e.message).slice(0, 1500); }
+  try { msg += ' lost=' + window.GL.isContextLost() + ' err=' + window.GL.getError(); } catch (e) {}
+  await fetch(`/log?s=${s}`, { method: 'PUT', body: msg });
+})();
+</script>

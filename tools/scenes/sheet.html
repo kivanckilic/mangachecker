@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><script>
+// Joins previews into one picture: ?s=0&ids=0,1,2&name=p
+(async () => { const q = new URLSearchParams(location.search), ids = q.get('ids').split(','), n = q.get('name'), h = +(q.get('h') || 760);
+  const im = await Promise.all(ids.map((i) => new Promise((r) => { const m = new Image(); m.onload = () => r(m); m.onerror = () => r(null); m.src = `/out/${n}${i}.${q.get('ext') || 'jpg'}?${Date.now()}`; })));
+  const c = document.createElement('canvas'); c.height = h; const r = +(q.get('r') || .5); c.width = im.length * (h * r + 8); const x = c.getContext('2d'); im.forEach((m, i) => m && x.drawImage(m, i * (h * r + 8), 0, h * r, h));
+  c.toBlob(async (b) => { await fetch('/' + (q.get('out') || 'sheet') + '.jpg', { method: 'POST', body: b }); await fetch(`/log?s=${q.get('s')}`, { method: 'PUT', body: 'sheet' }); }, 'image/jpeg', .92); })();
+</script>

@@ -100,7 +100,6 @@
   const $ = (sel, el = document) => el.querySelector(sel);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  const hash = (name) => [...name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 9973, 7);
 
   function chapterUrl(s, ch = s.chapter) {
     if (s.template) return C.buildUrl(s.template, ch);
@@ -137,110 +136,36 @@
   }
   const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r));
 
-  // ---------- chapter number, written the way each kind is: 第71話 / 131화 ----------
-  function chHtml(s, ch = s.chapter, cls = '') {
-    const manhwa = typeOf(s) === 'manhwa';
-    return `<span class="chn ${cls}" style="--len:${String(ch).length + 1}">${manhwa ? '' : '<i lang="ja" aria-hidden="true">第</i>'}<b>${esc(ch)}</b><i lang="${manhwa ? 'ko">화' : 'ja">話'}</i></span>`;
-  }
+  // ---------- chapter number ----------
+  const chHtml = (s, ch = s.chapter, cls = '') =>
+    `<span class="chn ${cls}" style="--len:${String(ch).length}"><i>Ch.</i><b>${esc(ch)}</b></span>`;
 
-  // ---------- painted night scenes for series without a poster ----------
-  // Every name gets its own picture; manga and manhwa have different motifs.
-  const SKIES = [
-    ['#1a0f26', '#7a2747', '#ff9a63', '#ffe3bd'], ['#170d24', '#5b1f52', '#ff6d88', '#ffd4cf'],
-    ['#0f1026', '#4a2463', '#ff8a6b', '#ffe9c9'], ['#220d18', '#93293b', '#ffb36b', '#fff0cf'],
-    ['#130f2b', '#3d2a78', '#e5659b', '#ffd9e6'],
-  ];
-  const scenes = new Map();
-  function sceneSrc(name, type) {
-    const key = type + '|' + name;
-    if (scenes.has(key)) return scenes.get(key);
-    let seed = hash(name) * 7919 + 13;
-    const rnd = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };
-    for (let i = 0; i < 4; i++) rnd();
-    const [c0, c1, c2, c3] = SKIES[Math.floor(rnd() * SKIES.length)];
-    const n = (v) => v.toFixed(1);
-    const mx = rnd(70, 130), my = rnd(88, 118), mr = rnd(36, 54);
-    const ridge = (y, amp, step, fill) => {
-      let d = `M-5 ${n(y)}`;
-      for (let x = -5; x < 210; x += step) {
-        const w = rnd(0.35, 0.65) * step;
-        d += `L${n(x + w)} ${n(y - rnd(0.35, 1) * amp)}L${n(x + step)} ${n(y + rnd(-0.1, 0.2) * amp)}`;
-      }
-      return `<path d="${d}V310H-5Z" fill="${fill}"/>`;
-    };
-    const hill = (y, fill) => `<path d="M-5 ${n(y)}Q50 ${n(y - rnd(8, 26))} 105 ${n(y)}T210 ${n(y - 6)}V310H-5Z" fill="${fill}"/>`;
-    const ink = '#140a16';
-    let front = '';
-    const kind = ([...name].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261) >>> 7) % 3;
-    const manga = type !== 'manhwa';
-    let disc = true;
-    if (manga && kind === 0) {
-      // snow-capped mountain, pines
-      const px = mx + rnd(-30, 30);
-      front = `<path d="M${n(px - 125)} 235 ${n(px - 13)} 138Q${n(px)} 132 ${n(px + 13)} 138L${n(px + 125)} 235Z" fill="${c1}"/><path d="M${n(px - 36)} 158 ${n(px - 13)} 138Q${n(px)} 132 ${n(px + 13)} 138L${n(px + 36)} 158 ${n(px + 18)} 154 ${n(px + 7)} 166 ${n(px - 6)} 153 ${n(px - 18)} 163Z" fill="${c3}" opacity=".85"/>` + hill(222, '#3a1730') + hill(248, ink);
-      for (let i = 0; i < 8; i++) { const x = rnd(0, 200), h = rnd(16, 40), y = 256; front += `<path d="M${n(x)} ${n(y - h)}l${n(h * 0.22)} ${n(h)}h${n(-h * 0.44)}z" fill="${ink}"/>`; }
-    } else if (manga && kind === 1) {
-      // blossoming branch across the moon
-      front = ridge(214, 40, 52, '#4b1c39') + hill(240, '#2a1024') + hill(262, ink);
-      const by = my + rnd(0, 18);
-      const limbs = [[-5, by + 34, 52, by + 22, 96, by - 6, 7], [96, by - 6, 130, by - 26, 172, by - 24, 3.6], [58, by + 17, 96, by + 30, 134, by + 22, 3.4], [84, by + 2, 92, by - 34, 116, by - 52, 2.8]];
-      let bloomAt = '';
-      for (const [x0, y0, x1, y1, x2, y2, w] of limbs) {
-        front += `<path d="M${n(x0)} ${n(y0)}Q${n(x1)} ${n(y1)} ${n(x2)} ${n(y2)}" fill="none" stroke="${ink}" stroke-width="${w}" stroke-linecap="round"/>`;
-        for (let i = 0; i < 9; i++) {
-          const t = rnd(0.3, 1), u = 1 - t;
-          const x = u * u * x0 + 2 * u * t * x1 + t * t * x2 + rnd(-9, 9), y = u * u * y0 + 2 * u * t * y1 + t * t * y2 + rnd(-9, 9), r = rnd(3, 5.4);
-          let f = '';
-          for (let k = 0; k < 5; k++) f += `<ellipse cy="${n(-r * 0.8)}" rx="${n(r * 0.58)}" ry="${n(r * 0.85)}" transform="rotate(${k * 72})"/>`;
-          bloomAt += `<g transform="translate(${n(x)} ${n(y)}) rotate(${n(rnd(0, 72))})" fill="${rnd() > 0.5 ? '#ff9db4' : '#ffc7d3'}">${f}<circle r="${n(r * 0.3)}" fill="#b8324f"/></g>`;
-        }
-      }
-      front += bloomAt;
-    } else if (manga) {
-      // torii standing in the water
-      const k = rnd(0.9, 1.15);
-      front = ridge(196, 26, 46, '#3a1730') + `<path d="M-5 200H210V310H-5Z" fill="${c1}"/><path d="M-5 200H210V310H-5Z" fill="${ink}" opacity=".45"/>`;
-      for (let i = 0; i < 9; i++) { const w = rnd(12, 62) * (1 - i * 0.05); front += `<rect x="${n(mx - w / 2 + rnd(-5, 5))}" y="${n(206 + i * 8)}" width="${n(w)}" height="1.8" rx="1" fill="${c3}" opacity="${n(0.75 - i * 0.06)}"/>`; }
-      front += `<g transform="translate(${n(mx)} 226) scale(${n(k)})" fill="${ink}"><path d="M-62-104Q0-92 62-104L58-93Q0-83-58-93Z"/><path d="M-50-78H50V-71H-50Z"/><path d="M-39-90H-31L-34 0H-43ZM31-90H39L43 0H34Z"/><path d="M-4-92H4V-74H-4Z"/></g>`;
-    } else if (kind === 0) {
-      // city under an open gate
-      disc = false;
-      const lens = (w, h) => `M${n(mx)} ${n(my - h)}Q${n(mx + w)} ${n(my)} ${n(mx)} ${n(my + h)}Q${n(mx - w)} ${n(my)} ${n(mx)} ${n(my - h)}Z`;
-      front = `<path d="${lens(74, 104)}" fill="${c2}" opacity=".28"/><path d="${lens(48, 92)}" fill="${c2}" opacity=".6"/><path d="${lens(30, 82)}" fill="${c3}"/><path d="${lens(15, 60)}" fill="#fff"/>`;
-      for (const [base, fill, lit] of [[205, '#4a1c3c', 0], [232, ink, 1]]) {
-        for (let x = -4; x < 204;) {
-          const w = rnd(13, 27), h = rnd(8, 66), y = base - h;
-          front += `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(310 - y)}" fill="${fill}"/>`;
-          if (lit) for (let k = 0; k < 6; k++) if (rnd() > 0.4) front += `<rect x="${n(x + 3 + (k % 2) * (w - 9))}" y="${n(y + 6 + Math.floor(k / 2) * 9)}" width="3" height="4" fill="${c2}" opacity=".85"/>`;
-          x += w + 1;
-        }
-      }
-    } else if (kind === 1) {
-      // the tower above the clouds
-      const w = 15;
-      front = ridge(206, 34, 48, '#47193a') + `<g fill="${ink}"><path d="M${n(mx - w)} 300L${n(mx - w * 0.62)} ${n(my - 6)}H${n(mx + w * 0.62)}L${n(mx + w)} 300Z"/><path d="M${n(mx - 13)} ${n(my - 6)}L${n(mx)} ${n(my - 62)}L${n(mx + 13)} ${n(my - 6)}Z"/>` +
-        [22, 58, 96].map((y, k) => `<path d="M${n(mx - 17 - k * 3)} ${n(my + y)}h${n(34 + k * 6)}l-5 8h${n(-24 - k * 6)}z"/>`).join('') + '</g>';
-      for (let k = 0; k < 9; k++) front += `<rect x="${n(mx - 5 + (k % 2) * 7)}" y="${n(my + 4 + k * 11)}" width="2.6" height="5" fill="${c3}" opacity=".9"/>`;
-      for (const [y, o] of [[212, 0.35], [234, 0.55], [258, 0.9]]) {
-        let d = `M-10 ${y + 20}`;
-        for (let x = -10; x < 210;) { const cw = rnd(24, 46); d += `a${n(cw / 2)} ${n(cw / 2.6)} 0 0 1 ${n(cw)} 0`; x += cw; }
-        front += `<path d="${d}V310H-10Z" fill="${o > 0.8 ? ink : c1}" opacity="${o}"/>`;
-      }
-    } else {
-      // a blade left on the hill
-      const a = rnd(-9, 9);
-      front = ridge(214, 52, 58, '#47193a') + hill(236, '#2a1024') + `<g transform="translate(${n(mx)} 246) rotate(${n(a)})" fill="${ink}"><path d="M-5-104H5L4 6H-4Z"/><path d="M-22-112Q0-104 22-112L20-104Q0-97-20-104Z"/><rect x="-3" y="-140" width="6" height="32" rx="2"/><circle cy="-143" r="5"/><path d="M-1-100H1V-8H-1Z" fill="${c3}" opacity=".9"/></g>` + hill(250, ink);
+  // ---------- covers for series without a poster: 13 rendered scenes ----------
+  const COVERS = { manga: [0, 9, 11, 2, 1, 12, 10, 4], manhwa: [6, 5, 3, 8, 4, 7, 2, 1] };
+  const sceneOrder = (name, type) => {
+    const h = [...name].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
+    const set = COVERS[type] || COVERS.manga;
+    return set.map((_, i) => set[((h >>> 9) + i) % set.length]);
+  };
+  const sceneSrc = (name, type) => `art/c${sceneOrder(name, type)[0]}.webp`;
+  // Series share a cover only once all of them are taken; the ones added first choose first.
+  function shareScenes() {
+    const used = Array(13).fill(0), out = new Map();
+    const bare = series.filter((x) => !posterSrc.get(x.id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1));
+    for (const x of bare) {
+      const wish = sceneOrder(x.name, typeOf(x)), low = Math.min(...wish.map((i) => used[i]));
+      const pick = wish.find((i) => used[i] === low);
+      used[pick]++;
+      out.set(x.id, `art/c${pick}.webp`);
     }
-    let stars = '';
-    for (let i = 0; i < 22; i++) stars += `<circle cx="${n(rnd(0, 200))}" cy="${n(rnd(0, 120))}" r="${n(rnd(0.4, 1.2))}" fill="#fff" opacity="${n(rnd(0.3, 0.9))}"/>`;
-    let petals = '';
-    for (let i = 0; i < 9; i++) petals += `<path d="M0 0Q5-6 9 0Q5 5 0 0Z" fill="#ffc2d0" opacity=".9" transform="translate(${n(rnd(0, 200))} ${n(rnd(40, 285))}) rotate(${n(rnd(0, 360))}) scale(${n(rnd(0.6, 1.2))})"/>`;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="400" height="600" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${c0}"/><stop offset=".42" stop-color="${c1}"/><stop offset=".76" stop-color="${c2}"/></linearGradient><radialGradient id="g"><stop offset=".3" stop-color="${c3}" stop-opacity=".75"/><stop offset="1" stop-color="${c2}" stop-opacity="0"/></radialGradient><linearGradient id="m" x2="0" y2="1"><stop stop-color="${c2}" stop-opacity="0"/><stop offset="1" stop-color="${c2}" stop-opacity=".5"/></linearGradient></defs><path d="M0 0H200V300H0Z" fill="url(#s)"/>${stars}<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr * 2.3)}" fill="url(#g)"/>${disc ? `<circle cx="${n(mx)}" cy="${n(my)}" r="${n(mr)}" fill="${c3}"/>` : ''}<path d="M0 130H200V215H0Z" fill="url(#m)"/>${front}${petals}</svg>`;
-    const src = 'data:image/svg+xml,' + encodeURIComponent(svg);
-    scenes.set(key, src);
-    return src;
+    return out;
   }
-  const coverSrc = (s) => posterSrc.get(s.id) || sceneSrc(s.name, typeOf(s));
+  let shared = null; // worked out again on every draw
+  function coverSrc(s) {
+    if (posterSrc.get(s.id)) return posterSrc.get(s.id);
+    shared = shared || shareScenes();
+    return shared.get(s.id) || sceneSrc(s.name, typeOf(s));
+  }
   const artHtml = (s) => `<span class="art"><img src="${esc(coverSrc(s))}" alt="" decoding="async"></span>`;
   const posterHtml = (s) => `<div class="poster">${artHtml(s)}</div>`;
 
@@ -386,8 +311,7 @@
 
   const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
   const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '');
-  // The word printed when a magazine puts a series on hold.
-  const stampHtml = (s) => (s.hiatus ? `<span class="rest">${typeOf(s) === 'manhwa' ? '<i lang="ko">휴재</i>' : '<i lang="ja">休載</i>'}Hiatus</span>` : '');
+  const stampHtml = (s) => (s.hiatus ? '<span class="rest">Hiatus</span>' : '');
   const hitHtml = (s) => `<button class="hit" data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"></button>`;
   const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
   const plusHtml = (s) => `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
@@ -432,7 +356,7 @@
         Hero.at = -1;
         root.innerHTML = `<div class="hscroll">${items.map((s, i) => `<div class="hcard${s.hiatus ? ' on-break' : ''}"><div class="hc">
             <span class="halo glow"></span><span class="halo"></span>
-            <div class="face${foil(s)}">${artHtml(s)}<span class="vlabel" lang="${typeOf(s) === 'manhwa' ? 'ko">만화' : 'ja">漫画'}</span>${stampHtml(s)}<span class="rim"></span></div>
+            <div class="face${foil(s)}">${artHtml(s)}<span class="vlabel">${typeOf(s) === 'manhwa' ? 'Manhwa' : 'Manga'}</span>${stampHtml(s)}<span class="rim"></span></div>
             <span class="dim"></span><button data-hero="${i}" data-id="${s.id}" aria-label="${esc(s.name)}"></button>
           </div></div>`).join('')}</div><div class="hinfo"></div>`;
         const sc = $('.hscroll', root);
@@ -482,24 +406,23 @@
     },
   };
 
-  // The whole backdrop takes the colours of the cover in front.
+  // The scene behind everything: follows the time of day, or the one picked in Layout.
+  let scene = pref('scene', 'auto');
+  const sceneNow = () => (scene === 'auto' || !Backdrop.SCENES.some((x) => x.id === scene) ? Backdrop.byHour(new Date().getHours()) : scene);
+  const applyScene = () => Backdrop.show(sceneNow());
+  // The scene leans slightly towards the colours of the cover in front.
   let ambient = '';
   function setAmbient(s) {
     const src = s ? coverSrc(s) : '';
     if (src === ambient) return;
     ambient = src;
-    const sky = $('#sky');
-    sky.querySelectorAll('.amb').forEach((x) => { x.classList.add('bye'); setTimeout(() => x.remove(), 900); });
-    if (!src) return;
-    const d = document.createElement('div');
-    d.className = 'amb';
-    d.innerHTML = `<img src="${esc(src)}" alt="">`;
-    sky.appendChild(d);
+    if (src) Backdrop.grade(src);
   }
 
   // keep: leave every series where it is (after +1), so a second tap hits the same one.
   let shown = { order: [], hero: [] };
   function draw({ animate = false, keep = false } = {}) {
+    shared = null;
     renderFilters();
     const list = visible();
     if (keep) {
@@ -517,7 +440,7 @@
     const empty = $('#empty');
     empty.classList.toggle('hidden', list.length > 0);
     if (series.length === 0) {
-      empty.innerHTML = `<div class="frame"><span class="art"><img src="${sceneSrc('first page', 'manga')}" alt=""></span></div>
+      empty.innerHTML = `<div class="frame"><span class="art"><img src="art/c12.webp" alt=""></span></div>
         <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
       empty.innerHTML = query ? `Nothing matches “${esc(query)}”.`
@@ -621,6 +544,7 @@
     $('#sheet .sheet-body').scrollTop = 0;
     wrap.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    Backdrop.setLive(false);
     if (onMount) onMount($('#sheet'));
   }
   function closeSheet() {
@@ -633,6 +557,7 @@
       wrap.classList.remove('closing');
       $('#sheet').innerHTML = '';
       document.body.style.overflow = '';
+      applyFx();
     }, 210);
   }
   const sheetOpen = () => !$('#sheetWrap').classList.contains('hidden') && !$('#sheetWrap').classList.contains('closing');
@@ -803,7 +728,7 @@
       <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
       <div class="toggles">
         <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I’m on the latest released chapter</small></span><i class="sw"></i></button>
-        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic" lang="ja">休</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
       </div>
 
       <h3>New chapter day</h3>
@@ -1034,7 +959,16 @@
       <h2>Layout</h2>
       <div class="looks">${LOOKS.map((l) => `<button data-look="${l.id}" class="${view === l.id ? 'on' : ''}"><svg viewBox="0 0 100 69" preserveAspectRatio="none" aria-hidden="true"><path d="${l.art}"/></svg>${l.label}</button>`).join('')}</div>
       <h3>Sort by</h3>
-      <div class="seg three">${SORTS.map((o) => `<button data-sort="${o.id}" class="${sort === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>`, (root) => {
+      <div class="seg three">${SORTS.map((o) => `<button data-sort="${o.id}" class="${sort === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>
+      <h3>Backdrop</h3>
+      <div class="scenes">${[{ id: 'auto', label: 'By time' }, ...Backdrop.SCENES].map((x) => `<button data-scene="${x.id}" class="${scene === x.id ? 'on' : ''}"><img src="art/${x.id === 'auto' ? Backdrop.byHour(new Date().getHours()) : x.id}.webp" alt="" decoding="async"><span>${x.label}</span></button>`).join('')}</div>`, (root) => {
+      root.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => {
+        scene = b.dataset.scene;
+        setPref('scene', scene);
+        root.querySelectorAll('[data-scene]').forEach((x) => x.classList.toggle('on', x === b));
+        applyScene();
+        Petals.list = [];
+      }));
       const pick = (attr, set) => root.querySelectorAll(`[${attr}]`).forEach((b) => (b.onclick = () => {
         set(b.getAttribute(attr));
         root.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
@@ -1070,52 +1004,75 @@
   }
 
   // ---------- petals on the wind, and covers that lean with the phone ----------
+  // Three depths: sharp in the middle, soft and large close to the eye.
   const Petals = {
-    on: false, list: [], last: 0,
+    on: false, list: [], last: 0, sprites: {},
     start() { if (!Petals.on) { Petals.on = true; Petals.last = 0; requestAnimationFrame(Petals.frame); } },
     stop() { Petals.on = false; },
+    sprite(kind, z) {
+      const key = kind + z;
+      if (Petals.sprites[key]) return Petals.sprites[key];
+      const c = document.createElement('canvas'); c.width = c.height = 96;
+      const g = c.getContext('2d');
+      g.translate(48, 48);
+      if (kind === 'petal') {
+        if (z === 2) g.filter = 'blur(5px)'; else if (z === 0) g.filter = 'blur(1px)';
+        const f = g.createLinearGradient(0, 30, 0, -30);
+        f.addColorStop(0, '#e2628f'); f.addColorStop(0.4, '#ffb0c6'); f.addColorStop(1, '#fff0f2');
+        g.fillStyle = f;
+        g.beginPath(); g.moveTo(0, 30); g.bezierCurveTo(-26, 12, -21, -26, -5, -30); g.lineTo(0, -22); g.lineTo(5, -30); g.bezierCurveTo(21, -26, 26, 12, 0, 30); g.fill();
+        g.strokeStyle = 'rgba(214,80,130,.35)'; g.lineWidth = 1.2;
+        for (const x of [-7, 0, 7]) { g.beginPath(); g.moveTo(0, 26); g.quadraticCurveTo(x, 4, x * 1.3, -16); g.stroke(); }
+      } else {
+        const col = kind === 'ember' ? ['255,236,220', '255,110,150'] : ['255,255,255', '190,180,255'];
+        const f = g.createRadialGradient(0, 0, 0, 0, 0, 40);
+        f.addColorStop(0, `rgba(${col[0]},1)`); f.addColorStop(0.12, `rgba(${col[0]},.85)`); f.addColorStop(0.3, `rgba(${col[1]},.35)`); f.addColorStop(1, `rgba(${col[1]},0)`);
+        g.fillStyle = f; g.fillRect(-48, -48, 96, 96);
+      }
+      return (Petals.sprites[key] = c);
+    },
     frame(t) {
       if (!Petals.on) return;
       requestAnimationFrame(Petals.frame);
-      if (sheetOpen()) return;
-      const cv = $('#petals');
+      if (sheetOpen()) { Petals.last = t; return; }
+      const cv = $('#petals'), k = Math.min(2, window.devicePixelRatio || 1);
       const W = window.innerWidth, H = window.innerHeight;
-      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
       const dt = Math.min(50, t - (Petals.last || t)) / 1000;
       Petals.last = t;
-      const make = (y) => ({ x: Math.random() * W * 1.4, y, z: 0.5 + Math.random() * 0.9, r: Math.random() * 6, f: Math.random() * 6, v: 0.6 + Math.random() });
-      while (Petals.list.length < 20) Petals.list.push(make(Math.random() * H));
+      const kind = (Backdrop.SCENES.find((x) => x.id === Backdrop.current) || {}).air || 'petal';
+      const up = kind !== 'petal';
+      const make = (y) => { const r = Math.random(), z = r < 0.5 ? 0 : r < 0.9 ? 1 : 2; return { x: Math.random() * W * (up ? 1 : 1.4), y, z, s: [0.13, 0.24, 0.62][z] * (0.8 + Math.random() * 0.5) * (up ? 0.6 : 1), r: Math.random() * 6, f: Math.random() * 6, v: 0.6 + Math.random() }; };
+      while (Petals.list.length < 26) Petals.list.push(make(Math.random() * H));
       const g = cv.getContext('2d');
+      g.setTransform(k, 0, 0, k, 0, 0);
       g.clearRect(0, 0, W, H);
-      const wind = 16 + Math.sin(t / 3100) * 14;
+      const wind = 18 + Math.sin(t / 3100) * 15;
       Petals.list.forEach((p, i) => {
-        p.y += dt * 30 * p.z;
-        p.x -= dt * (wind * p.z + Math.sin(t / 900 + p.f) * 14);
+        const sp = [0.7, 1.1, 2.1][p.z];
+        if (up) { p.y -= dt * 15 * sp; p.x += dt * Math.sin(t / 1300 + p.f) * 12; } else { p.y += dt * 30 * sp; p.x -= dt * (wind * sp + Math.sin(t / 900 + p.f) * 14); }
         p.r += dt * p.v;
-        if (p.y > H + 20 || p.x < -20) { Petals.list[i] = make(-20); return; }
+        if (p.y > H + 60 || p.y < -60 || p.x < -60) { Petals.list[i] = make(up ? H + 40 : -40); return; }
         g.save();
         g.translate(p.x, p.y);
-        g.rotate(p.r);
-        g.scale(p.z, p.z * (0.35 + 0.65 * Math.abs(Math.cos(t / 1100 * p.v + p.f)))); // flutter
-        g.globalAlpha = 0.35 + p.z * 0.35;
-        g.fillStyle = i % 3 ? '#ffb3c4' : '#ffc9a0';
-        g.beginPath();
-        g.moveTo(0, -8);
-        g.bezierCurveTo(8, -5, 7, 5, 0, 9);
-        g.bezierCurveTo(-7, 5, -8, -5, 0, -8);
-        g.fill();
+        if (!up) { g.rotate(p.r); g.scale(1, 0.3 + 0.7 * Math.abs(Math.cos(t / 1100 * p.v + p.f))); }
+        g.globalAlpha = up ? (0.45 + 0.45 * Math.sin(t / 700 * p.v + p.f)) : [0.75, 0.95, 0.6][p.z];
+        const d = 96 * p.s;
+        g.drawImage(Petals.sprite(kind, p.z), -d / 2, -d / 2, d, d);
         g.restore();
       });
     },
   };
   function applyFx() {
     document.body.classList.toggle('calm', !fx);
-    if (fx && !calm() && !document.hidden) Petals.start(); else Petals.stop();
-    if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); }
+    const alive = fx && !calm() && !document.hidden;
+    if (alive) Petals.start(); else Petals.stop();
+    Backdrop.setLive(alive && !sheetOpen());
+    if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); Backdrop.setLean(0, 0); }
   }
   let rest = null, tiltRaf = 0;
   window.addEventListener('deviceorientation', (e) => {
-    if (!fx || e.beta == null || e.gamma == null || calm() || window.scrollY > 500) return;
+    if (!fx || e.beta == null || e.gamma == null || calm()) return;
     // The resting pose follows slowly, so any way of holding the phone counts as straight.
     if (!rest) rest = { b: e.beta, g: e.gamma };
     rest.b += (e.beta - rest.b) * 0.02;
@@ -1128,6 +1085,7 @@
       const h = $('#hero').style;
       h.setProperty('--tx', x.toFixed(2));
       h.setProperty('--ty', y.toFixed(2));
+      Backdrop.setLean(y / 14, x / 14);
     });
   });
 
@@ -1253,7 +1211,11 @@
   $('#searchBtn').onclick = openSearch;
   $('#searchClose').onclick = () => { closeSearch(); render({ morph: true }); };
   $('#search').addEventListener('input', (e) => { query = e.target.value; draw(); });
-  window.addEventListener('scroll', () => $('#top').classList.toggle('solid', window.scrollY > 30), { passive: true });
+  window.addEventListener('scroll', () => {
+    $('#top').classList.toggle('solid', window.scrollY > 30);
+    $('#sky').style.setProperty('--deep', Math.min(1, window.scrollY / 700).toFixed(3));
+    Backdrop.setScroll(Math.min(1, window.scrollY / 1600));
+  }, { passive: true });
 
   $('#addBtn').onclick = addSheet;
   $('#lookBtn').onclick = lookSheet;
@@ -1273,10 +1235,13 @@
   window.addEventListener('resize', () => Hero.place());
   document.addEventListener('visibilitychange', () => {
     applyFx();
+    if (!document.hidden) applyScene();
     if (document.hidden || !series.length || sheetOpen()) return; render(); askFinished(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 
   // ---------- start: intro animation + data load ----------
+  Backdrop.init($('#scene'), $('#sceneStill'));
+  applyScene();
   applyFx();
   function playIntro() {
     const intro = $('#intro');

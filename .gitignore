@@ -2,3 +2,4 @@ node_modules/
 keystore/
 .claude/
 *.apk
+tools/scenes/out/
