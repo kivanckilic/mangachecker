@@ -10,8 +10,8 @@ const LOOKS = [
   { name: 'meadow', zen: 0x14206a, mid: 0x6f56b5, hor: 0xff9f86, sun: [0xffdcae, 3], dir: [.30, .10, 1], lit: 0xffe3c4, body: 0xf08aa0, shade: 0x4a3f92, fog: 0xf29a94, water: 0x24305f, k: [.010, .7, .30, .9, 10.5, .3, .24, .80, 53], expo: .6 },
   // aura.glsl: zen dark, mid sky, hor glow, sun light, lit flame core, body flame, shade flame edge
   { name: 'monarch', zen: 0x07061c, mid: 0x1d1a55, hor: 0x3a2a8c, sun: [0xcfd6ff, 1], dir: [0, .4, 1], lit: 0xbfd2ff, body: 0x5a3dff, shade: 0x2a0f7a, fog: 0, water: 0, k: [0, 0, 0, 0, 0, 0, 0, 0, 3], expo: .85 },
-  { name: 'eclipse', zen: 0x0d0410, mid: 0x4a0f22, hor: 0xa3262a, sun: [0xffd9b8, 1.3], dir: [0, .4, 1], lit: 0xffc9a0, body: 0xff3a2c, shade: 0x6a0a1e, fog: 0, water: 0, k: [0, 0, 0, 0, 0, 0, 0, 0, 7], expo: .62 },
-  { name: 'ascend', zen: 0x081426, mid: 0x1c4a66, hor: 0x2f7a86, sun: [0xfff0c4, 1.3], dir: [0, .4, 1], lit: 0xfff2c0, body: 0xffb02e, shade: 0x5a3a2a, fog: 0, water: 0, k: [0, 0, 0, 0, 0, 0, 0, 0, 5], expo: .8 },
+  { name: 'eclipse', zen: 0x0d0410, mid: 0x4a0f22, hor: 0xa3262a, sun: [0xffd9b8, 1.3], dir: [0, .4, 1], lit: 0xffc9a0, body: 0xff3a2c, shade: 0x6a0a1e, fog: 0, water: 0, k: [0, 0, 0, 0, 0, 0, 0, 0, 7], expo: .40 },
+  { name: 'ascend', zen: 0x081426, mid: 0x1c4a66, hor: 0x2f7a86, sun: [0xfff0c4, 1.3], dir: [0, .4, 1], lit: 0xfff2c0, body: 0xffb02e, shade: 0x5a3a2a, fog: 0, water: 0, k: [0, 0, 0, 0, 0, 0, 0, 0, 5], expo: .55 },
 ];
 const lin = (h, m = 1) => [16, 8, 0].map((b) => Math.pow(((h >> b) & 255) / 255, 2.2) * m);
 function setLook(gl, u, l) {
@@ -34,10 +34,4 @@ const COVERS = [
   [4, { zen: 0x070d34, mid: 0x3a3f92, hor: 0xf08aa8, sun: [0xffc9b4, 1.5], lit: 0xffc4cc, body: 0x9a6ab4, shade: 0x262662, fog: 0x9a74b4, water: 0x0c1234, k: [.004, 1, .52, 2.4, 5.4, .38, .13, .86, 61] }, .10, true],
   [5, {}, .30],
   [5, { zen: 0x2a1450, mid: 0xc24a72, hor: 0xffb068, sun: [0xffd08a, 3], lit: 0xffd9a8, body: 0xf0705e, shade: 0x6a2a68, fog: 0xff9a68, k: [.010, .5, .34, .9, 10.5, .3, .24, .80, 71] }, .32, true],
-  [6, { k: [0, 0, 0, 0, 0, 0, 0, 0, 12] }, .22],
-  [6, { zen: 0x03120f, mid: 0x0c3a34, hor: 0x146a55, lit: 0xd0ffe6, body: 0x12d98a, shade: 0x064a3e, k: [0, 0, 0, 0, 0, 0, 0, 0, 19] }, .22, true],
-  [7, {}, .12],
-  [7, { zen: 0x060818, mid: 0x18225c, hor: 0x5a3aa0, sun: [0xe4ecff, 1.3], lit: 0xd8e2ff, body: 0x5a7bff, shade: 0x1a1560, k: [0, 0, 0, 0, 0, 0, 0, 0, 15] }, .12, true],
-  [8, {}, .16],
-  [8, { zen: 0x140a2a, mid: 0x4a2470, hor: 0x8a3a8c, sun: [0xffe0f0, 1.3], lit: 0xffd8ee, body: 0xff4fa0, shade: 0x4a1450, k: [0, 0, 0, 0, 0, 0, 0, 0, 9] }, .16, true],
 ];

@@ -143,8 +143,8 @@
   const chHtml = (s, ch = s.chapter, cls = '') =>
     `<span class="chn ${cls}" style="--len:${String(ch).length}"><i>Ch.</i><b>${esc(ch)}</b></span>`;
 
-  // ---------- covers for series without a poster: 19 rendered scenes ----------
-  const COVERS = { manga: [15, 0, 9, 17, 11, 2, 1, 16, 12, 10, 4], manhwa: [13, 6, 18, 5, 3, 14, 8, 4, 7, 16, 2] };
+  // ---------- covers for series without a poster: 13 rendered scenes ----------
+  const COVERS = { manga: [0, 9, 11, 2, 1, 12, 10, 4], manhwa: [6, 5, 3, 8, 4, 7, 2, 1] };
   const sceneOrder = (name, type) => {
     const h = [...name].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
     const set = COVERS[type] || COVERS.manga;
@@ -153,7 +153,7 @@
   const sceneSrc = (name, type) => `art/c${sceneOrder(name, type)[0]}.webp`;
   // Series share a cover only once all of them are taken; the ones added first choose first.
   function shareScenes() {
-    const used = Array(19).fill(0), out = new Map();
+    const used = Array(13).fill(0), out = new Map();
     const bare = series.filter((x) => !posterSrc.get(x.id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1));
     for (const x of bare) {
       const wish = sceneOrder(x.name, typeOf(x)), low = Math.min(...wish.map((i) => used[i]));
@@ -359,7 +359,7 @@
       const root = $('#hero');
       root.className = items.length ? 'hero' : 'hidden';
       Hero.ids = items.map((s) => s.id);
-      if (!items.length) { Hero.key = ''; root.innerHTML = ''; Hero.burn(); return setAmbient(null); }
+      if (!items.length) { Hero.key = ''; root.innerHTML = ''; return setAmbient(null); }
       const key = JSON.stringify(items.map((s) => [s.id, s.name, s.poster, s.rating, typeOf(s), s.hiatus]));
       if (key !== Hero.key) {
         Hero.key = key;
@@ -382,14 +382,6 @@
       }
       Hero.place(true);
     },
-    // Keeps the live flames wrapped around the cover in the middle.
-    off: 0,
-    burn() {
-      const c = $('#hero .hcard'), sc = $('#hero .hscroll');
-      if (!c || !fx) return Backdrop.setCard(0, 0, 1, 1, 0);
-      const r = c.getBoundingClientRect(), b = sc.getBoundingClientRect();
-      Backdrop.setCard(b.left + b.width / 2, r.top + r.height / 2, r.width / 2, r.height / 2, r.bottom < -40 ? 0 : Math.max(0.12, 1 - Hero.off * 2.2));
-    },
     // Turns each cover towards the middle, depending on how far it is from it.
     place(force) {
       Hero.raf = 0;
@@ -405,8 +397,6 @@
         c.style.transform = `perspective(900px) translate3d(${(-d * 21).toFixed(2)}%,0,${(-n * 130 - a * 30).toFixed(1)}px) rotateY(calc(${(-Math.sign(d) * n * 42).toFixed(2)}deg + var(--ty, 0) * 1deg)) rotateX(calc(var(--tx, 0) * 1deg))`;
         c.style.setProperty('--dim', (n * 0.5).toFixed(3));
       }
-      Hero.off = Math.abs(pos - Math.round(pos));
-      Hero.burn();
       const at = Math.max(0, Math.min(cards.length - 1, Math.round(pos)));
       if (at === Hero.at && force !== true) return;
       const moved = at !== Hero.at;
@@ -460,7 +450,7 @@
     const empty = $('#empty');
     empty.classList.toggle('hidden', list.length > 0);
     if (filter === 'planned' && list.length === 0 && !query) {
-      empty.innerHTML = '<div class="frame"><span class="art"><img src="art/c17.webp" alt=""></span></div><b>Nothing saved yet</b>Heard about a good one? Tap + and save it here. A name is enough, the link can wait.';
+      empty.innerHTML = '<div class="frame"><span class="art"><img src="art/c9.webp" alt=""></span></div><b>Nothing saved yet</b>Heard about a good one? Tap + and save it here. A name is enough, the link can wait.';
     } else if (series.length === 0) {
       empty.innerHTML = `<div class="frame"><span class="art"><img src="art/c12.webp" alt=""></span></div>
         <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
@@ -491,19 +481,18 @@
     render({ keep });
   }
 
-  // Power up: a shock wave, the aura flares and the number is struck in. Never blocks taps.
+  // One soft neon ring while the new number rolls in. Never blocks taps.
   function bloom(s, from, to) {
     document.querySelectorAll('.bloom').forEach((x) => x.remove());
     if (!fx || calm()) return;
     Rift.burst({ color: Backdrop.color });
-    Backdrop.surge();
     const el = document.createElement('div');
     el.className = 'bloom';
     el.innerHTML = `${chHtml(s, from, 'old')}${chHtml(s, to, 'new')}`;
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 1150);
   }
-  // Changes the page behind a sheet of flame.
+  // Changes the page behind a gliding veil.
   function sweep(change) {
     if (!fx || calm() || document.hidden) return change();
     Rift.sweep({ color: Backdrop.color, mid: change });
@@ -512,7 +501,7 @@
   // ---------- coming back from Chrome ----------
   const READING_KEY = 'reading_now';
   let opening = false;
-  // from: the button or cover that was tapped; the portal opens there.
+  // from: the button or cover that was tapped; the circle opens there.
   function openSeries(s, from) {
     const url = chapterUrl(s);
     if (!url) { toast('No link yet, add one here'); return editSheet(s.id); }
@@ -528,8 +517,7 @@
     if (!fx || calm() || !Rift.ready) return go();
     const face = from && (from.closest('#hero') ? $('#hero .hscroll') : from.closest('.tile, .row') || from);
     const r = face ? face.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-    Backdrop.surge();
-    if (navigator.vibrate) navigator.vibrate([12, 60, 30]);
+    if (navigator.vibrate) navigator.vibrate(12);
     Rift.portal({ x: r.left + r.width / 2, y: r.top + r.height / 2, color: Backdrop.color, mid: go });
   }
   // From the reading list to the shelf. Without a chapter link it asks for one first.
@@ -1048,7 +1036,7 @@
       <h2>Menu</h2>
       <button class="menu-item" id="mSites"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17c-5-5-5-12 0-17"/></svg></span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
       <button class="menu-item" id="mUpdate"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${update ? 'M12 4v11m-5-5 5 5 5-5M5 20h14' : 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5'}"/></svg></span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
-      <button class="menu-item ${fx ? 'sw-on' : ''}" id="mFx" aria-pressed="${fx}"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.500l2.200 6.300 6.300 2.200-6.300 2.200L12 20.500l-2.200-6.300L3.500 12l6.300-2.200z"/></svg></span><span><b>Aura and effects</b><small>Turn off to save battery</small></span><i class="sw"></i></button>
+      <button class="menu-item ${fx ? 'sw-on' : ''}" id="mFx" aria-pressed="${fx}"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.500l2.200 6.300 6.300 2.200-6.300 2.200L12 20.500l-2.200-6.300L3.500 12l6.300-2.200z"/></svg></span><span><b>Motion and effects</b><small>Turn off to save battery</small></span><i class="sw"></i></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
       $('#mFx', root).onclick = (e) => {
@@ -1087,7 +1075,7 @@
         g.strokeStyle = 'rgba(214,80,130,.35)'; g.lineWidth = 1.2;
         for (const x of [-7, 0, 7]) { g.beginPath(); g.moveTo(0, 26); g.quadraticCurveTo(x, 4, x * 1.3, -16); g.stroke(); }
       } else {
-        const col = { ember: ['255,236,220', '255,110,150'], soul: ['225,232,255', '110,90,255'], gold: ['255,248,220', '255,180,60'] }[kind] || ['255,255,255', '190,180,255'];
+        const col = { ember: ['255,236,220', '255,110,150'], gold: ['255,248,220', '255,180,60'] }[kind] || ['255,255,255', '190,180,255'];
         const f = g.createRadialGradient(0, 0, 0, 0, 0, 40);
         f.addColorStop(0, `rgba(${col[0]},1)`); f.addColorStop(0.12, `rgba(${col[0]},.85)`); f.addColorStop(0.3, `rgba(${col[1]},.35)`); f.addColorStop(1, `rgba(${col[1]},0)`);
         g.fillStyle = f; g.fillRect(-48, -48, 96, 96);
@@ -1131,7 +1119,6 @@
     const alive = fx && !calm() && !document.hidden;
     if (alive) Petals.start(); else Petals.stop();
     Backdrop.setLive(alive && !sheetOpen());
-    Hero.burn();
     if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); Backdrop.setLean(0, 0); }
   }
   let rest = null, tiltRaf = 0;
@@ -1283,7 +1270,6 @@
   $('#search').addEventListener('input', (e) => { query = e.target.value; draw(); });
   window.addEventListener('scroll', () => {
     $('#top').classList.toggle('solid', window.scrollY > 30);
-    Hero.burn();
     $('#sky').style.setProperty('--deep', Math.min(1, window.scrollY / 700).toFixed(3));
     Backdrop.setScroll(Math.min(1, window.scrollY / 1600));
   }, { passive: true });
@@ -1325,12 +1311,13 @@
       const finish = () => {
         if (done) return;
         done = true;
-        const leave = () => { intro.remove(); document.body.classList.remove('intro-on'); resolve(); };
-        if (fx && !calm()) Rift.sweep({ color: [0.36, 0.25, 1], mid: leave });
-        else leave();
+        intro.classList.add('out');
+        document.body.classList.remove('intro-on');
+        resolve();
+        setTimeout(() => intro.remove(), 900);
       };
       intro.addEventListener('click', finish);
-      setTimeout(finish, calm() ? 200 : 2300);
+      setTimeout(finish, calm() ? 200 : 2050);
     });
   }
 

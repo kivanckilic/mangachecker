@@ -63,22 +63,22 @@ void main(){
  c+=stars(p,.014)*smoothstep(.62,1.,u.y)*(1.-cl);
  for(int k=0;k<4;k++){float fk=float(k);float g=-.085-.052*fk+land(p.x*(1.+.2*fk),seed+fk*3.,.095-.012*fk);float m=smoothstep(.001,-.001,p.y-g);
   vec3 gc=mix(P[2]*.62,P[0]*.09,(fk+1.)/4.)+P[6]*exp(-(g-p.y)*(24.+20.*fk))*.30*exp(-abs(p.x)*3.); gc*=.75+.5*rid(p*vec2(12.,20.)+fk,5); c=mix(c,gc,m); c+=P[2]*exp(-max(p.y-g,0.)*26.)*(1.-m)*.07; near=mix(near,.25+.18*fk,m); cloud*=1.-m;}
- float a; vec3 f=flames((p-vec2(0.,-.352))/.17,seed,1.05,a); c=c*(1.-a*.55)+f*.95; near=max(near,a*.6); fl=a; 
+ float a; vec3 f=flames((p-vec2(0.,-.352))/.17,seed,1.05,a); fl=0.; 
 #else
  vec2 v=p-vec2(0.,.27); vec2 pv=vec2(v.x,v.y*1.9); float r=length(pv),an=atan(pv.y,pv.x);
  c=mix(P[2]*.8,P[1],smoothstep(.10,.5,u.y)); c=mix(c,P[0],smoothstep(.55,1.,u.y)*.7);
  float sw=an+.55/(r+.12); vec2 d=vec2(cos(sw),sin(sw)); float w=fbm(d*(1.4+r*3.)+r*5.+seed,7),w2=rid(d*2.6+r*9.+seed,6);
  float cl=smoothstep(.28,.72,w*.62+w2*.42); float lit=exp(-r*5.2); c=mix(mix(P[7]*.55,P[1]*.8,smoothstep(.2,.6,r)),mix(P[1]*1.25,P[6]*.95+P[3]*.22,lit),cl)*smoothstep(-.42,.05,v.y)+c*(1.-smoothstep(-.42,.05,v.y));
- c+=P[3]*exp(-r*20.)*1.7; float cloud=smoothstep(-.35,.0,v.y)*.8;
+ c+=P[3]*exp(-r*20.)*.8; float cloud=smoothstep(-.35,.0,v.y)*.8;
  // sea of cloud below
  for(int k=0;k<4;k++){float fk=float(k);float g=-.14-.085*fk+(fbm(vec2(p.x*(3.5-fk*.35)+seed+fk*5.,fk),6)-.5)*.20;float y=g-p.y;float m=smoothstep(-.004,.022,y);float t=fbm(p*vec2(7.,11.)+fk*3.+seed,6);
   vec3 gc=mix(P[1]*1.05,P[7]*.6,clamp(y*5.+.25*fk,0.,1.))*(.7+.7*t)+(P[6]*.7+P[3]*.25)*exp(-max(y,0.)*42.)*exp(-abs(p.x)*3.4)*(.5+t); c=mix(c,gc,m); near=mix(near,.12+.16*fk,m); cloud=max(cloud,m*.5);}
  // pillar of light
- float beam=exp(-abs(p.x)*(26.+10.*n2(vec2(p.y*5.,seed))))*smoothstep(-.31,-.18,p.y); float core=exp(-abs(p.x)*95.)*smoothstep(-.31,-.2,p.y); c+=P[6]*beam*.55+P[3]*core*1.15;
+ float beam=exp(-abs(p.x)*(26.+10.*n2(vec2(p.y*5.,seed))))*smoothstep(-.31,-.18,p.y); float core=exp(-abs(p.x)*95.)*smoothstep(-.31,-.2,p.y); c+=P[6]*beam*.34+P[3]*core*.42;
  c+=P[6]*pow(fbm(vec2(p.x*46.,p.y*1.3+seed),4),3.)*exp(-abs(p.x)*13.)*1.3*smoothstep(-.3,0.,p.y);
  for(int k=0;k<3;k++){float fk=float(k);float ph=p.y*(17.+3.*fk)+fk*2.1+seed;float x=sin(ph)*(.045+.02*fk+.03*(p.y+.3));float dd=abs(p.x-x);float fr=.35+.65*smoothstep(-.4,.8,cos(ph));c+=(P[5]*exp(-dd*520.)*1.5+P[6]*exp(-dd*80.)*.35)*fr*smoothstep(-.29,-.22,p.y)*smoothstep(.27,.05,p.y);}
- for(int k=0;k<4;k++){float fk=float(k),s=mod(fk,2.)*2.-1.;float dd=bolt(p,vec2(s*(.05+.02*fk),.24),vec2(s*(.20+.05*h21(vec2(fk,seed))),-.05-.07*fk),fk+seed);c+=(vec3(1.)+P[5])*exp(-dd*900.)*1.7+P[6]*exp(-dd*70.)*.28;}
- float a; vec3 f=flames((p-vec2(0.,-.300))/.175,seed,.85,a); c=c*(1.-a*.45)+f*.85; near=max(near,a*.6); fl=a;
+ for(int k=0;k<4;k++){float fk=float(k),s=mod(fk,2.)*2.-1.;if(k>-1)break; float dd=bolt(p,vec2(s*(.05+.02*fk),.24),vec2(s*(.20+.05*h21(vec2(fk,seed))),-.05-.07*fk),fk+seed);c+=(vec3(1.)+P[5])*exp(-dd*900.)*1.7+P[6]*exp(-dd*70.)*.28;}
+ float a; vec3 f=flames((p-vec2(0.,-.300))/.175,seed,.85,a); fl=0.;
 #endif
  if(MODE==1){
 #if SCENE==6

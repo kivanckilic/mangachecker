@@ -1,40 +1,22 @@
-// Full-screen transitions drawn over the whole app: a portal that swallows the
-// screen when a chapter opens, a sheet of flame that sweeps between pages, and
-// a shock wave for +1. Without WebGL2 every call simply runs its callback.
+// Quiet full-screen transitions: a dark veil with one thin neon edge. It opens as
+// a circle when a chapter opens, glides across between pages, and +1 sends out a
+// single soft ring. Without WebGL2 every call simply runs its callback.
 (function () {
   'use strict';
   const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 V,C; uniform float p,T,fade,rad; uniform int mode; uniform vec3 col; in vec2 q; out vec4 o;
-float h(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
-float n(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-float fb(vec2 x){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n(x);x=mat2(.8,-.6,.6,.8)*x*2.03+7.1;a*=.5;}return s;}
 void main(){
-  vec2 u=(q*V-C)/V.y; float r=length(u),an=atan(u.y,u.x); vec2 d=vec2(cos(an),sin(an));
-  vec3 hot=mix(col,vec3(1),.72),deep=col*.05+vec3(.012,.008,.025); vec3 c=vec3(0); float a=0.;
-  if(mode==0){ // portal
-    float k=r/rad; float sw=an+2.6/(k+.35)-T*3.6; vec2 s=vec2(cos(sw),sin(sw));
-    float w=fb(s*1.7+k*2.6-T*.7),w2=fb(s*4.2+k*5.-T*1.6); float rr=k+(w-.47)*.55;
-    a=smoothstep(1.02,.95,rr);
-    vec3 ins=mix(deep,col*.85,smoothstep(.42,.75,w)*smoothstep(.05,.8,k)); ins+=hot*pow(w2*1.35,6.)*1.2*smoothstep(.0,.5,k); ins+=hot*exp(-k*k*(60.-46.*p))*(.5+p);
-    c=ins*a; float ring=exp(-abs(rr-1.)*11.); c+=(col*1.5+hot*pow(ring,4.)*1.4)*ring;
-    c+=col*exp(-max(rr-1.,0.)*3.2)*.5*(1.-a); a=max(a,ring*.7);
-    float ray=pow(n(vec2(an*17.,T*3.)),9.)*smoothstep(1.,1.4,k)*exp(-(k-1.)*1.1); c+=hot*ray*1.5;
-    for(int i=0;i<4;i++){float f=float(i),b=f*1.7+floor(T*9.+f)*2.4; vec2 e=vec2(cos(b),sin(b)); float x=dot(u,e)/rad,y=dot(u,vec2(-e.y,e.x))/rad; float z=abs(y-(fb(vec2(x*4.+f*9.,floor(T*18.)))-.47)*.9*max(x-.8,0.)); c+=hot*exp(-z*60.)*smoothstep(.85,1.,x)*smoothstep(2.1,1.2,x)*1.3;}
-  } else if(mode==1){ // flame sweep, from the bottom corner up
-    float s=(q.x*.32+(1.-q.y))/1.32; vec2 g=vec2(q.x*V.x/V.y*5.,q.y*3.4+T*2.4); float w=fb(g+fb(g*.7)*1.4); float t=pow(1.-abs(2.*n(vec2(q.x*V.x/V.y*9.+w,q.y*2.+T*3.))-1.),2.);
-    float e=s-(w-.47)*.34-t*.07; float f=p*3.-.25-e,l=e-(p*3.-1.75);
-    a=smoothstep(0.,.012,f)*smoothstep(0.,.012,l); float ed=min(f,l);
-    c=(mix(deep,col*.55,smoothstep(.48,.8,fb(vec2(q.x*9.,q.y*2.5+T*2.))))+col*1.5*exp(-ed*9.)+hot*exp(-ed*34.)*1.3)*a;
-    c+=col*exp(-max(-ed,0.)*13.)*.55*(1.-a);
-    vec2 sp=vec2(q.x*V.x/V.y*26.,q.y*26.+T*16.); vec2 si=floor(sp); c+=hot*step(.955,h(si))*exp(-dot(fract(sp)-.5,fract(sp)-.5)*38.)*exp(-max(-ed,0.)*5.);
-  } else { // power up
-    float x=p*1.15,w=fb(d*3.+T); float rr=r-(w-.47)*.07*p; float ring=exp(-abs(rr-x)*(34.-18.*p)); float out1=1.-p;
-    c=(col*1.4+hot*pow(ring,3.))*ring*out1*1.5; float x2=max(p-.13,0.)*.85; c+=col*exp(-abs(rr-x2)*46.)*out1*.9;
-    float ray=pow(n(vec2(an*13.,3.))*.6+n(vec2(an*37.,7.))*.5,7.); c+=hot*ray*2.6*smoothstep(x+.05,x-.35,r)*smoothstep(.07,.2,r)*out1*out1;
-    c+=col*exp(-r*5.)*out1*.9; a=0.;
+  vec2 u=(q*V-C)/V.y; float r=length(u); vec3 c=vec3(0),deep=vec3(.045,.035,.065)+col*.035; float a=0.,e;
+  vec3 line=mix(col,vec3(1),.35);
+  if(mode==2){ e=r-p*.62; c=line*(exp(-abs(e)*150.)*.55+exp(-abs(e)*22.)*.13)*(1.-p)*(1.-p); }
+  else {
+    float f; // distance inside the veil, in screen heights
+    if(mode==0)f=rad-r;
+    else { float bend=.10*sin(q.x*3.14159); float y=1.-q.y; float up=rad*1.25-.0-(y-bend+.10),lo=(y-bend+.10)-(rad-1.)*1.25; f=min(up,lo); }
+    a=smoothstep(-.001,.002,f); c=deep*a+line*(exp(-abs(f)*230.)*.7+exp(-abs(f)*26.)*.16);
   }
-  c=min(c,vec3(1.)); o=vec4(c,clamp(a,0.,1.))*fade;
+  o=vec4(c,a)*fade;
 }`;
   let cv, gl = null, U, job = null, raf = 0;
   function init(canvas) {
@@ -57,7 +39,7 @@ void main(){
     if (job) settle();
     const mid = o.mid || (() => {});
     if (!gl) return mid();
-    job = { mode, x: o.x ?? window.innerWidth / 2, y: o.y ?? window.innerHeight / 2, col: o.color || [1, 0.35, 0.45], mid, met: false, t0: 0, dur: [1150, 900, 900][mode], at: [0.62, 0.535, 0][mode] };
+    job = { mode, x: o.x ?? window.innerWidth / 2, y: o.y ?? window.innerHeight / 2, col: o.color || [1, 0.35, 0.45], mid, met: false, t0: 0, dur: [900, 820, 850][mode], at: [0.6, 0.5, 0][mode] };
     // A covered page must never wait for a frame that does not come (app in the background).
     const j = job; setTimeout(() => reach(j), j.dur * j.at + 260); setTimeout(() => { if (job === j) settle(); }, j.dur + 900);
     cv.style.display = 'block';
@@ -73,9 +55,9 @@ void main(){
     const k = Math.min(1.25, window.devicePixelRatio || 1) * 0.8, W = Math.round(window.innerWidth * k), H = Math.round(window.innerHeight * k);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     gl.viewport(0, 0, W, H);
-    // Portal: opens, holds for a breath, then rushes at you.
-    const open = Math.min(1, p / 0.3), rush = Math.min(1, Math.max(0, (p - 0.28) / 0.34));
-    const rad = 0.001 + 0.17 * (1 - Math.pow(1 - open, 3)) + 2.6 * rush * rush * rush;
+    const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+    // Sweep: 0 to 1 covers the page, 1 to 2 uncovers it.
+    const rad = j.mode === 0 ? ease(p / 0.6) * 1.35 - 0.02 : ease(p / 0.48) + ease((p - 0.52) / 0.48);
     gl.uniform2f(U.V, W, H); gl.uniform2f(U.C, j.x * k, j.y * k); gl.uniform1f(U.p, p); gl.uniform1f(U.T, (now - j.t0) / 1000 + 3);
     gl.uniform1f(U.rad, rad); gl.uniform1f(U.fade, j.mode === 0 ? Math.min(1, (1 - p) / 0.3) : 1); gl.uniform1i(U.mode, j.mode); gl.uniform3fv(U.col, j.col);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
