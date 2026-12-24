@@ -5,7 +5,7 @@
 // Renders the shader in small tiles (so the GPU never stalls), then adds bloom.
 const show = (c, h = 760) => { c.style.height = h + 'px'; document.getElementById('v').append(c); };
 async function program(scene) {
-  const src = await (await fetch('scene.glsl')).text();
+  const src = await (await fetch(scene > 5 ? 'aura.glsl' : 'scene.glsl')).text();
   const cv = document.createElement('canvas'); cv.width = cv.height = +(new URLSearchParams(location.search).get('tile') || 80);
   const gl = cv.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
   const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
@@ -49,19 +49,19 @@ const save = (c, name, q = 0.86) => new Promise((r) => c.toBlob(async (b) => { a
     if (q.has('final')) {
       const name = LOOKS[s].name, sizes = [];
       const big = (src, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); return c; };
-      const b = big(await raw(p, 1600, 3200), 800, 1600); paint(name, b); sizes.push(await save(finish(b, 800, 1600), `/${name}.webp`, 0.8));
+      const b = big(await raw(p, 1600, 3200), 800, 1600); paint(name, b, false, LOOKS[s]); sizes.push(await save(finish(b, 800, 1600), `/${name}.webp`, 0.8));
       // map: nearness in red, water in green, clouds in blue; painted things count as near and still
-      const m = big(await raw(p, 480, 960, 1), 240, 480), f = document.createElement('canvas'); f.width = 240; f.height = 480; paint(name, f, true);
+      const m = big(await raw(p, 480, 960, 1), 240, 480), f = document.createElement('canvas'); f.width = 240; f.height = 480; paint(name, f, true, LOOKS[s]);
       const fx = f.getContext('2d'); fx.globalCompositeOperation = 'source-in'; fx.fillStyle = 'rgb(205,0,0)'; fx.fillRect(0, 0, 240, 480); m.getContext('2d').drawImage(f, 0, 0); sizes.push(await save(m, `/${name}-map.webp`, 0.75));
       for (let i = 0; i < COVERS.length; i++) if (COVERS[i][0] === s) {
-        const [, change, top, flip, hue] = COVERS[i], v = big(await raw(p, 880, 1760, 0, { ...LOOKS[s], ...change }), 440, 880); paint(name, v);
+        const [, change, top, flip, hue] = COVERS[i], v = big(await raw(p, 880, 1760, 0, { ...LOOKS[s], ...change }), 440, 880); paint(name, v, false, { ...LOOKS[s], ...change });
         const done = finish(v, 440, 880), c = document.createElement('canvas'); c.width = 440; c.height = 660; const x = c.getContext('2d'); if (flip) { x.translate(440, 0); x.scale(-1, 1); } if (hue) x.filter = `hue-rotate(${hue}deg)`; x.drawImage(done, 0, -Math.min(top, 0.25) * 880, 440, 880);
         sizes.push(await save(c, `/c${i}.webp`, 0.78));
       }
       throw new Error('final ok, bytes ' + sizes.join(' ') + ` in ${Math.round(performance.now() - a)} ms`);
     }
     const base = document.createElement('canvas'); base.width = W; base.height = H; const bx = base.getContext('2d'); bx.imageSmoothingQuality = 'high';
-    bx.drawImage(await raw(p, W * ss, H * ss), 0, 0, W, H); if (!q.has('bare')) paint(LOOKS[s].name, base);
+    bx.drawImage(await raw(p, W * ss, H * ss), 0, 0, W, H); if (!q.has('bare')) paint(LOOKS[s].name, base, false, LOOKS[s]);
     const c = finish(base, W, H);
     await save(c, `/${name}${s}.${q.get('ext') || 'jpg'}`, 0.9);
     msg = `done, compile ${Math.round(b - a)} ms, draw ${Math.round(performance.now() - b)} ms`;

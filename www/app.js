@@ -9,13 +9,15 @@
   const STORE_KEY = 'series_v1';
   const UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
   const STATUSES = [
+    { id: 'planned', label: 'To read' },
     { id: 'reading', label: 'Reading' },
     { id: 'onhold', label: 'On hold' },
     { id: 'completed', label: 'Completed' },
     { id: 'dropped', label: 'Dropped' },
     { id: 'disliked', label: 'Disliked' },
   ];
-  const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[0]).label;
+  const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[1]).label;
+  const isPlanned = (s) => s.status === 'planned';
   const TYPES = [{ id: 'manga', label: 'Manga' }, { id: 'manhwa', label: 'Manhwa' }];
   const typeOf = (s) => s.type || 'manga';
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -108,7 +110,8 @@
   const hostOfSeries = (s) => C.hostOf(s.template ? s.template.prefix : s.url);
 
   // Last time the user opened / advanced this series.
-  const readTime = (s) => s.readAt || s.updatedAt || 0;
+  const readTime = (s) => (isPlanned(s) ? s.createdAt : s.readAt || s.updatedAt) || 0;
+  const whenText = (s) => (isPlanned(s) ? 'added ' : '') + relTime(readTime(s));
   const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   function relTime(ts) {
     if (!ts) return 'never';
@@ -140,8 +143,8 @@
   const chHtml = (s, ch = s.chapter, cls = '') =>
     `<span class="chn ${cls}" style="--len:${String(ch).length}"><i>Ch.</i><b>${esc(ch)}</b></span>`;
 
-  // ---------- covers for series without a poster: 13 rendered scenes ----------
-  const COVERS = { manga: [0, 9, 11, 2, 1, 12, 10, 4], manhwa: [6, 5, 3, 8, 4, 7, 2, 1] };
+  // ---------- covers for series without a poster: 19 rendered scenes ----------
+  const COVERS = { manga: [15, 0, 9, 17, 11, 2, 1, 16, 12, 10, 4], manhwa: [13, 6, 18, 5, 3, 14, 8, 4, 7, 16, 2] };
   const sceneOrder = (name, type) => {
     const h = [...name].reduce((a, ch) => Math.imul(a ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261);
     const set = COVERS[type] || COVERS.manga;
@@ -150,7 +153,7 @@
   const sceneSrc = (name, type) => `art/c${sceneOrder(name, type)[0]}.webp`;
   // Series share a cover only once all of them are taken; the ones added first choose first.
   function shareScenes() {
-    const used = Array(13).fill(0), out = new Map();
+    const used = Array(19).fill(0), out = new Map();
     const bare = series.filter((x) => !posterSrc.get(x.id)).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || (a.id < b.id ? -1 : 1));
     for (const x of bare) {
       const wish = sceneOrder(x.name, typeOf(x)), low = Math.min(...wish.map((i) => used[i]));
@@ -260,6 +263,7 @@
   function visible() {
     const q = query.trim().toLowerCase();
     const list = series.filter((s) => inType(s) &&
+      (filter === 'planned' ? isPlanned(s) : q || !isPlanned(s)) && // the reading list is its own page, but search finds everything
       (filter === 'all' || s.status === filter) &&
       (dayFilter == null || s.releaseDay === dayFilter) &&
       (!q || s.name.toLowerCase().includes(q) || hostOfSeries(s).includes(q)));
@@ -272,33 +276,39 @@
   }
   // What the 3D showcase holds: out today first, then the ones with chapters waiting.
   function showcase(list) {
-    if (sort !== 'updated' || query || searching || dayFilter != null) return [];
+    if (filter === 'planned' || sort !== 'updated' || query || searching || dayFilter != null) return [];
     const reading = list.filter((s) => s.status === 'reading');
     const ready = reading.filter((s) => isToday(s) || (!s.hiatus && !s.caughtUp));
     return (ready.length ? ready : reading).slice(0, 8);
   }
 
   function renderFilters() {
+    const planning = filter === 'planned', here = series.filter((s) => isPlanned(s) === planning), waiting = series.filter(isPlanned).length;
+    $('#planBtn').classList.toggle('on', planning);
+    $('#planBtn').setAttribute('aria-pressed', planning);
+    $('#planCount').textContent = waiting || '';
+    $('#planHead').classList.toggle('hidden', !planning || searching);
+    $('#planHead').innerHTML = `<h1>To read</h1><p>${waiting ? `${waiting} ${waiting === 1 ? 'story is' : 'stories are'} waiting for you` : 'Save what you want to read next'}</p>`;
     $('#typeSeg').innerHTML = [{ id: 'all', label: 'All' }, ...TYPES].map((t) => {
-      const n = t.id === 'all' ? series.length : series.filter((s) => typeOf(s) === t.id).length;
+      const n = t.id === 'all' ? here.length : here.filter((s) => typeOf(s) === t.id).length;
       return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}" aria-pressed="${typeFilter === t.id}">${t.label}<b>${n}</b></button>`;
     }).join('');
-    const pool = series.filter(inType);
+    const pool = here.filter(inType);
     const counts = { all: pool.length };
     STATUSES.forEach((st) => (counts[st.id] = pool.filter((s) => s.status === st.id).length));
     const el = $('#filters');
     const left = el.scrollLeft;
-    el.innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES]
+    el.innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES.filter((x) => x.id !== 'planned')]
       .filter((it) => it.id === 'all' || it.id === filter || counts[it.id])
       .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}" aria-pressed="${filter === it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
       .join('');
     el.scrollLeft = left;
-    el.classList.toggle('hidden', series.length === 0);
+    el.classList.toggle('hidden', planning || here.length === 0);
 
     // Release week: only once at least one series has a day.
     const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && (s.status === 'reading' || s.status === 'onhold'));
     const week = $('#week');
-    week.classList.toggle('hidden', !!query || searching || (!timed.length && dayFilter == null));
+    week.classList.toggle('hidden', planning || !!query || searching || (!timed.length && dayFilter == null));
     const now = new Date().getDay();
     week.innerHTML = DAY_ORDER.map((d) => {
       const on = timed.filter((s) => s.releaseDay === d);
@@ -312,9 +322,9 @@
   const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
   const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '');
   const stampHtml = (s) => (s.hiatus ? '<span class="rest">Hiatus</span>' : '');
-  const hitHtml = (s) => `<button class="hit" data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"></button>`;
+  const hitHtml = (s) => `<button class="hit" ${isPlanned(s) ? `data-act="edit" aria-label="${esc(s.name)}, details"` : `data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"`}></button>`;
   const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
-  const plusHtml = (s) => `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
+  const plusHtml = (s) => isPlanned(s) ? `<button class="plus go" data-act="start" aria-label="Start reading ${esc(s.name)}">Start</button>` : `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
   // data-id for clicks, --vt so the item can travel between layouts.
   const attrs = (s, i, animate) => `data-id="${s.id}" data-vt style="--vt:v-${s.id};${animate ? `--i:${i}` : ''}"`;
   const cls = (s, i, animate) => (s.hiatus ? ' on-break' : '') + (isToday(s) ? ' today-ring' : '') + (animate && i < 6 ? ' enter' : '');
@@ -323,22 +333,22 @@
   const tileHtml = (s, i, animate) => {
     const cap = view === 'gallery';
     const text = `<span class="title">${esc(s.name)}</span>`;
-    const meta = `<span class="meta">${relTime(readTime(s))}</span>`;
+    const meta = `<span class="meta">${whenText(s)}</span>`;
     return `<article class="tile${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       <div class="cover${foil(s)}">${artHtml(s)}<span class="veil"></span><span class="rim"></span>${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}
-        ${cap ? `<div class="cap">${text}${chHtml(s)}${ratingHtml(s)}${meta}</div>` : chHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
+        ${cap ? `<div class="cap">${text}${isPlanned(s) ? '' : chHtml(s)}${ratingHtml(s)}${meta}</div>` : isPlanned(s) ? '' : chHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
       ${cap ? '' : text + meta}
     </article>`;
   };
 
   function rowHtml(s, i, animate) {
-    const meta = [relTime(readTime(s)), C.siteName(hostOfSeries(s)) || 'no link'];
+    const meta = [whenText(s), C.siteName(hostOfSeries(s)) || 'no link'];
     if (filter === 'all' && s.status !== 'reading') meta.unshift(statusLabel(s.status));
     return `<article class="row${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       ${hitHtml(s)}<div class="poster${foil(s)}">${artHtml(s)}</div>
       <div class="info"><div class="title">${esc(s.name)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
         ${s.hiatus ? '<span class="tag hiatus">Hiatus</span> ' : ''}${tagHtml(s)}</div>
-      ${chHtml(s)}${plusHtml(s)}${dotsHtml(s)}
+      ${isPlanned(s) ? '' : chHtml(s)}${plusHtml(s)}${dotsHtml(s)}
     </article>`;
   }
 
@@ -349,7 +359,7 @@
       const root = $('#hero');
       root.className = items.length ? 'hero' : 'hidden';
       Hero.ids = items.map((s) => s.id);
-      if (!items.length) { Hero.key = ''; root.innerHTML = ''; return setAmbient(null); }
+      if (!items.length) { Hero.key = ''; root.innerHTML = ''; Hero.burn(); return setAmbient(null); }
       const key = JSON.stringify(items.map((s) => [s.id, s.name, s.poster, s.rating, typeOf(s), s.hiatus]));
       if (key !== Hero.key) {
         Hero.key = key;
@@ -366,11 +376,19 @@
           if (!b) return;
           const i = Number(b.dataset.hero);
           const s = series.find((x) => x.id === b.dataset.id);
-          if (i === Hero.at) openSeries(s);
+          if (i === Hero.at) openSeries(s, b);
           else sc.scrollTo({ left: i * b.offsetWidth, behavior: 'smooth' });
         };
       }
       Hero.place(true);
+    },
+    // Keeps the live flames wrapped around the cover in the middle.
+    off: 0,
+    burn() {
+      const c = $('#hero .hcard'), sc = $('#hero .hscroll');
+      if (!c || !fx) return Backdrop.setCard(0, 0, 1, 1, 0);
+      const r = c.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      Backdrop.setCard(b.left + b.width / 2, r.top + r.height / 2, r.width / 2, r.height / 2, r.bottom < -40 ? 0 : Math.max(0.12, 1 - Hero.off * 2.2));
     },
     // Turns each cover towards the middle, depending on how far it is from it.
     place(force) {
@@ -387,6 +405,8 @@
         c.style.transform = `perspective(900px) translate3d(${(-d * 21).toFixed(2)}%,0,${(-n * 130 - a * 30).toFixed(1)}px) rotateY(calc(${(-Math.sign(d) * n * 42).toFixed(2)}deg + var(--ty, 0) * 1deg)) rotateX(calc(var(--tx, 0) * 1deg))`;
         c.style.setProperty('--dim', (n * 0.5).toFixed(3));
       }
+      Hero.off = Math.abs(pos - Math.round(pos));
+      Hero.burn();
       const at = Math.max(0, Math.min(cards.length - 1, Math.round(pos)));
       if (at === Hero.at && force !== true) return;
       const moved = at !== Hero.at;
@@ -439,7 +459,9 @@
 
     const empty = $('#empty');
     empty.classList.toggle('hidden', list.length > 0);
-    if (series.length === 0) {
+    if (filter === 'planned' && list.length === 0 && !query) {
+      empty.innerHTML = '<div class="frame"><span class="art"><img src="art/c17.webp" alt=""></span></div><b>Nothing saved yet</b>Heard about a good one? Tap + and save it here. A name is enough, the link can wait.';
+    } else if (series.length === 0) {
       empty.innerHTML = `<div class="frame"><span class="art"><img src="art/c12.webp" alt=""></span></div>
         <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
@@ -469,34 +491,52 @@
     render({ keep });
   }
 
-  // An ink circle closes around the new number and petals scatter. Never blocks taps.
+  // Power up: a shock wave, the aura flares and the number is struck in. Never blocks taps.
   function bloom(s, from, to) {
     document.querySelectorAll('.bloom').forEach((x) => x.remove());
     if (!fx || calm()) return;
+    Rift.burst({ color: Backdrop.color });
+    Backdrop.surge();
     const el = document.createElement('div');
     el.className = 'bloom';
-    el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="enso" x2="1" y2="1"><stop stop-color="#ffd09a"/><stop offset=".5" stop-color="#ff7a5c"/><stop offset="1" stop-color="#ff4f8b"/></linearGradient></defs>
-      <path pathLength="100" stroke-width="9" d="M118 17A85 85 0 1 1 82 17"/><path pathLength="100" stroke-width="3.500" opacity=".75" d="M124 25A78 78 0 1 1 74 28"/><path pathLength="100" stroke-width="1.600" opacity=".6" d="M132 12A93 93 0 1 1 66 14"/></svg>
-      ${chHtml(s, from, 'old')}${chHtml(s, to, 'new')}${'<u></u>'.repeat(22)}`;
+    el.innerHTML = `${chHtml(s, from, 'old')}${chHtml(s, to, 'new')}`;
     document.body.appendChild(el);
-    el.querySelectorAll('u').forEach((u, i) => {
-      const a = (i / 22) * Math.PI * 2 + Math.random(), r = 150 + Math.random() * 190, k = 0.5 + Math.random();
-      u.animate([
-        { transform: `translate(${Math.cos(a) * 60}px,${Math.sin(a) * 60}px) scale(0)`, opacity: 0 },
-        { opacity: 1, offset: 0.25 },
-        { transform: `translate(${Math.cos(a) * r}px,${Math.sin(a) * r + 90}px) rotate(${300 + Math.random() * 400}deg) scale(${k})`, opacity: 0 },
-      ], { duration: 1150, delay: 90, easing: 'cubic-bezier(.15,.7,.4,1)', fill: 'both' });
-    });
-    setTimeout(() => el.remove(), 1250);
+    setTimeout(() => el.remove(), 1150);
+  }
+  // Changes the page behind a sheet of flame.
+  function sweep(change) {
+    if (!fx || calm() || document.hidden) return change();
+    Rift.sweep({ color: Backdrop.color, mid: change });
   }
 
   // ---------- coming back from Chrome ----------
   const READING_KEY = 'reading_now';
-  function openSeries(s) {
-    setPref(READING_KEY, JSON.stringify({ id: s.id, chapter: s.chapter, at: Date.now() }));
+  let opening = false;
+  // from: the button or cover that was tapped; the portal opens there.
+  function openSeries(s, from) {
+    const url = chapterUrl(s);
+    if (!url) { toast('No link yet, add one here'); return editSheet(s.id); }
+    if (opening) return;
+    opening = true;
     hideAsk();
-    patchSeries(s.id, { readAt: Date.now() });
-    openUrl(chapterUrl(s));
+    const go = () => {
+      opening = false;
+      setPref(READING_KEY, JSON.stringify({ id: s.id, chapter: s.chapter, at: Date.now() }));
+      patchSeries(s.id, { readAt: Date.now() });
+      openUrl(url);
+    };
+    if (!fx || calm() || !Rift.ready) return go();
+    const face = from && (from.closest('#hero') ? $('#hero .hscroll') : from.closest('.tile, .row') || from);
+    const r = face ? face.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    Backdrop.surge();
+    if (navigator.vibrate) navigator.vibrate([12, 60, 30]);
+    Rift.portal({ x: r.left + r.width / 2, y: r.top + r.height / 2, color: Backdrop.color, mid: go });
+  }
+  // From the reading list to the shelf. Without a chapter link it asks for one first.
+  function startSeries(s, from) {
+    if (!s.template) return addSheet(s);
+    s.status = 'reading';
+    openSeries(s, from);
   }
   const hideAsk = () => $('#ask').classList.add('hidden');
   // Away long enough to have read something, and the chapter was not advanced yet.
@@ -538,6 +578,7 @@
     hideToast();
     hideAsk();
     wrap.classList.remove('closing');
+    $('#sheet').classList.remove('planning');
     $('#sheet').classList.toggle('hero', html.includes('class="s-head"'));
     $('#sheet').innerHTML = '<div class="grab"></div><div class="sheet-body">' + html + '</div>' +
       (foot ? `<div class="sheet-foot">${foot}</div>` : '');
@@ -628,32 +669,43 @@
     });
   }
 
-  function addSheet() {
+  // later: a series from the reading list that is being started and still needs its chapter link.
+  function addSheet(later) {
     let pendingPoster = null;
+    let plan = !later && filter === 'planned';
     openSheet(`
-      <h2>New series</h2>
+      <h2>${later ? 'Start reading' : 'New series'}</h2>
+      ${later ? '' : `<div class="seg two" id="aWhere"><button type="button" data-w="0" class="${plan ? '' : 'on'}">Reading now</button><button type="button" data-w="1" class="${plan ? 'on' : ''}">To read later</button></div>`}
       <div class="poster-edit">
         <div id="aPoster"><div class="poster"></div></div>
         <div class="poster-actions">
-          <div class="field" style="margin:0"><label for="fName">Series name</label><input id="fName" autocomplete="off" placeholder="e.g. Solo Leveling"></div>
-          <button type="button" class="small-btn" id="aPick">Add a poster (optional)</button>
+          <div class="field" style="margin:0"><label for="fName">Series name</label><input id="fName" autocomplete="off" placeholder="e.g. Solo Leveling" value="${esc(later ? later.name : '')}"></div>
+          <button type="button" class="small-btn ${later ? 'hidden' : ''}" id="aPick">Add a poster (optional)</button>
         </div>
       </div>
       <div class="field"><label>Type</label>
-        <div class="seg two" id="aType">${TYPES.map((t, i) => `<button type="button" data-t="${t.id}" class="${(typeFilter === 'all' ? i === 0 : typeFilter === t.id) ? 'on' : ''}">${t.label}</button>`).join('')}</div>
+        <div class="seg two" id="aType">${TYPES.map((t, i) => `<button type="button" data-t="${t.id}" class="${(later ? typeOf(later) === t.id : typeFilter === 'all' ? i === 0 : typeFilter === t.id) ? 'on' : ''}">${t.label}</button>`).join('')}</div>
       </div>
-      <div class="field"><label for="fUrl">Link to any chapter</label><input id="fUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
-      <div class="field"><label for="fCh">Chapter number in that link</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
+      <div class="field"><label for="fUrl" id="aUrlLabel">Link to any chapter</label><input id="fUrl" type="url" value="${esc((later && later.url) || '')}" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
+      <div class="field" id="aChField"><label for="fCh">Chapter number in that link</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
       <div class="detect hidden" id="fDetect"></div>
-      <button class="btn primary" id="fSave">Add to shelf</button>
+      <button class="btn primary" id="fSave">${later ? 'Move to shelf' : 'Add to shelf'}</button>
       <button class="btn ghost" data-close>Cancel</button>`, (root) => {
       const d = wireDetect(root, '#fUrl', '#fCh', '#fDetect');
       const urlInput = $('#fUrl', root);
       const nameInput = $('#fName', root);
-      let type = typeFilter === 'all' ? 'manga' : typeFilter;
+      let type = later ? typeOf(later) : typeFilter === 'all' ? 'manga' : typeFilter;
+      const drawWhere = () => {
+        root.querySelectorAll('#aWhere [data-w]').forEach((x) => x.classList.toggle('on', (x.dataset.w === '1') === plan));
+        $('#sheet').classList.toggle('planning', plan);
+        $('#aUrlLabel', root).textContent = plan ? 'Link (optional)' : 'Link to any chapter';
+        if (!later) $('#fSave', root).textContent = plan ? 'Save for later' : 'Add to shelf';
+      };
+      drawWhere();
+      root.querySelectorAll('#aWhere [data-w]').forEach((b) => (b.onclick = () => { plan = b.dataset.w === '1'; drawWhere(); }));
       const drawPoster = () => {
         const name = nameInput.value.trim();
-        $('#aPoster', root).innerHTML = `<div class="poster"><span class="art"><img src="${pendingPoster || sceneSrc(name, type)}" alt=""></span></div>`;
+        $('#aPoster', root).innerHTML = `<div class="poster"><span class="art"><img src="${pendingPoster || (later ? coverSrc(later) : sceneSrc(name, type))}" alt=""></span></div>`;
       };
       drawPoster();
       nameInput.addEventListener('input', drawPoster);
@@ -673,21 +725,32 @@
       });
       $('#fSave', root).onclick = async () => {
         const name = nameInput.value.trim();
-        const r = d.get();
+        let r = d.get();
         if (!name) return toast('Enter the series name');
+        if (plan && !r) {
+          const url = urlInput.value.trim();
+          if (url && !/^https?:\/\//i.test(url)) return toast('The link must start with https://');
+          r = { chapter: '1', template: null, url };
+        }
         if (!r) return toast('A link and chapter number are required');
         const now = Date.now();
-        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
+        if (later) {
+          filter = 'all';
+          closeSheet();
+          setTimeout(() => sweep(() => { window.scrollTo(0, 0); patchSeries(later.id, { name, type, ...r, status: 'reading', readAt: Date.now() }); }), 200);
+          return toast(`${name} is on your shelf`);
+        }
+        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: plan ? 'planned' : 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
         if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Couldn’t save the poster'); } }
         series.push(s);
         persist();
         dayFilter = null;
         closeSearch();
-        if (filter !== 'all' && filter !== 'reading') filter = 'all';
+        if (!plan && filter !== 'all' && filter !== 'reading') filter = 'all';
         if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
         render({ animate: true });
-        toast(`${name} added to your shelf`);
+        toast(plan ? `${name} saved to To read` : `${name} added to your shelf`);
       };
       setTimeout(() => nameInput.focus(), 350);
     });
@@ -709,12 +772,12 @@
       <div class="s-head">
         ${artHtml(s)}
         <button type="button" class="cover-btn" id="eCover" aria-label="Change poster"><span id="ePosterBox">${posterHtml(s)}</span><span class="change">${s.poster ? 'Change' : 'Add poster'}</span></button>
-        <div><h2>${esc(s.name)}</h2><p>Last read ${relTime(readTime(s))}<br>${esc(fullDate(readTime(s)))}</p></div>
+        <div><h2>${esc(s.name)}</h2><p>${isPlanned(s) ? 'Added' : 'Last read'} ${relTime(readTime(s))}<br>${esc(fullDate(readTime(s)))}</p></div>
       </div>
 
       <h3>Chapter</h3>
       <div class="stepper big"><button type="button" id="eMinus" aria-label="Decrease">−</button><input id="eCh" aria-label="Current chapter" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Increase">+</button></div>
-      ${manual ? `<div class="field"><label for="eManual">Link to this chapter (can’t be built automatically for this site)</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
+      ${manual ? `<div class="field"><label for="eManual">${s.url ? 'Link to this chapter (can’t be built automatically for this site)' : 'Link to this chapter'}</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
       <div class="detect" id="ePreview"></div>
 
       <h3>My rating</h3>
@@ -864,7 +927,7 @@
         if (!patch) return;
         patchSeries(s.id, patch);
         closeSheet();
-        openSeries(s);
+        setTimeout(() => (isPlanned(s) ? startSeries(s) : openSeries(s)), 220);
       };
 
       const d = wireDetect(root, '#nUrl', '#nCh', '#nDetect');
@@ -887,7 +950,7 @@
         const t = setTimeout(() => { if (!series.includes(removed) && removed.poster) Posters.remove(removed); }, 6000);
         toast(`${removed.name} deleted`, () => { clearTimeout(t); series.splice(idx, 0, removed); persist(); render(); });
       };
-    }, '<button class="btn ghost" id="eOpen">Open chapter</button><button class="btn primary" id="eSave">Save</button>');
+    }, '<button class="btn ghost" id="eOpen">' + (isPlanned(s) ? 'Start reading' : 'Open chapter') + '</button><button class="btn primary" id="eSave">Save</button>');
   }
 
   function sitesSheet() {
@@ -961,7 +1024,7 @@
       <h3>Sort by</h3>
       <div class="seg three">${SORTS.map((o) => `<button data-sort="${o.id}" class="${sort === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>
       <h3>Backdrop</h3>
-      <div class="scenes">${[{ id: 'auto', label: 'By time' }, ...Backdrop.SCENES].map((x) => `<button data-scene="${x.id}" class="${scene === x.id ? 'on' : ''}"><img src="art/${x.id === 'auto' ? Backdrop.byHour(new Date().getHours()) : x.id}.webp" alt="" decoding="async"><span>${x.label}</span></button>`).join('')}</div>`, (root) => {
+      <div class="scenes">${[{ id: 'auto', label: 'By time' }, ...Backdrop.SCENES].map((x) => `<button data-scene="${x.id}" class="${scene === x.id ? 'on' : ''}"><img src="art/${x.id === 'auto' ? Backdrop.byHour(new Date().getHours()) : x.id}-t.webp" alt="" decoding="async"><span>${x.label}</span></button>`).join('')}</div>`, (root) => {
       root.querySelectorAll('[data-scene]').forEach((b) => (b.onclick = () => {
         scene = b.dataset.scene;
         setPref('scene', scene);
@@ -973,7 +1036,7 @@
         set(b.getAttribute(attr));
         root.querySelectorAll(`[${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
         closeSheet();
-        setTimeout(() => render({ morph: true }), 230);
+        setTimeout(() => sweep(() => draw({ animate: true })), 200);
       }));
       pick('data-look', (v) => { view = v; setPref('look', v); });
       pick('data-sort', (v) => { sort = v; setPref('sort', v); });
@@ -985,7 +1048,7 @@
       <h2>Menu</h2>
       <button class="menu-item" id="mSites"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17c-5-5-5-12 0-17"/></svg></span><span><b>Sites</b><small>Move all series when a site changes address</small></span></button>
       <button class="menu-item" id="mUpdate"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${update ? 'M12 4v11m-5-5 5 5 5-5M5 20h14' : 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5'}"/></svg></span><span><b>${update ? `New version: ${esc(update.tag)}` : 'Check for updates'}</b><small>${update ? 'Tap to download and install' : 'See if a new version is out'}</small></span></button>
-      <button class="menu-item ${fx ? 'sw-on' : ''}" id="mFx" aria-pressed="${fx}"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.500l2.200 6.300 6.300 2.200-6.300 2.200L12 20.500l-2.200-6.300L3.500 12l6.300-2.200z"/></svg></span><span><b>Petals and effects</b><small>Turn off to save battery</small></span><i class="sw"></i></button>
+      <button class="menu-item ${fx ? 'sw-on' : ''}" id="mFx" aria-pressed="${fx}"><span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.500l2.200 6.300 6.300 2.200-6.300 2.200L12 20.500l-2.200-6.300L3.500 12l6.300-2.200z"/></svg></span><span><b>Aura and effects</b><small>Turn off to save battery</small></span><i class="sw"></i></button>
       <div class="ver">MangaTracker ${esc(appVersion || 'web')}</div>`, (root) => {
       $('#mSites', root).onclick = () => { closeSheet(); setTimeout(sitesSheet, 230); };
       $('#mFx', root).onclick = (e) => {
@@ -1024,7 +1087,7 @@
         g.strokeStyle = 'rgba(214,80,130,.35)'; g.lineWidth = 1.2;
         for (const x of [-7, 0, 7]) { g.beginPath(); g.moveTo(0, 26); g.quadraticCurveTo(x, 4, x * 1.3, -16); g.stroke(); }
       } else {
-        const col = kind === 'ember' ? ['255,236,220', '255,110,150'] : ['255,255,255', '190,180,255'];
+        const col = { ember: ['255,236,220', '255,110,150'], soul: ['225,232,255', '110,90,255'], gold: ['255,248,220', '255,180,60'] }[kind] || ['255,255,255', '190,180,255'];
         const f = g.createRadialGradient(0, 0, 0, 0, 0, 40);
         f.addColorStop(0, `rgba(${col[0]},1)`); f.addColorStop(0.12, `rgba(${col[0]},.85)`); f.addColorStop(0.3, `rgba(${col[1]},.35)`); f.addColorStop(1, `rgba(${col[1]},0)`);
         g.fillStyle = f; g.fillRect(-48, -48, 96, 96);
@@ -1068,6 +1131,7 @@
     const alive = fx && !calm() && !document.hidden;
     if (alive) Petals.start(); else Petals.stop();
     Backdrop.setLive(alive && !sheetOpen());
+    Hero.burn();
     if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); Backdrop.setLean(0, 0); }
   }
   let rest = null, tiltRaf = 0;
@@ -1162,7 +1226,8 @@
     const btn = e.target.closest('[data-act]');
     const s = btn && itemOf(btn);
     if (!s) return;
-    if (btn.dataset.act === 'open') openSeries(s);
+    if (btn.dataset.act === 'open') openSeries(s, btn);
+    else if (btn.dataset.act === 'start') startSeries(s, btn);
     else if (btn.dataset.act === 'inc') increment(s);
     else if (btn.dataset.act === 'edit') editSheet(s.id);
   });
@@ -1191,9 +1256,14 @@
     if (!b || b.dataset.type === typeFilter) return;
     typeFilter = b.dataset.type;
     setPref('type', typeFilter);
-    window.scrollTo(0, 0);
-    render({ morph: true });
+    sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
   });
+  function goPlan(on) {
+    filter = on ? 'planned' : 'all';
+    dayFilter = null;
+    closeSearch();
+    sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
+  }
 
   function openSearch() {
     searching = true;
@@ -1213,11 +1283,13 @@
   $('#search').addEventListener('input', (e) => { query = e.target.value; draw(); });
   window.addEventListener('scroll', () => {
     $('#top').classList.toggle('solid', window.scrollY > 30);
+    Hero.burn();
     $('#sky').style.setProperty('--deep', Math.min(1, window.scrollY / 700).toFixed(3));
     Backdrop.setScroll(Math.min(1, window.scrollY / 1600));
   }, { passive: true });
 
-  $('#addBtn').onclick = addSheet;
+  $('#addBtn').onclick = () => addSheet();
+  $('#planBtn').onclick = () => goPlan(filter !== 'planned');
   $('#lookBtn').onclick = lookSheet;
   $('#menuBtn').onclick = menuSheet;
   $('#updBtn').onclick = () => (update ? installUpdate() : checkUpdate(true));
@@ -1229,6 +1301,7 @@
       else if (!$('#ask').classList.contains('hidden')) hideAsk();
       else if (searching) { closeSearch(); render({ morph: true }); }
       else if (dayFilter != null) { dayFilter = null; render({ morph: true }); }
+      else if (filter === 'planned') goPlan(false);
       else Plugins.App.exitApp();
     });
   }
@@ -1241,6 +1314,7 @@
 
   // ---------- start: intro animation + data load ----------
   Backdrop.init($('#scene'), $('#sceneStill'));
+  Rift.init($('#rift'));
   applyScene();
   applyFx();
   function playIntro() {
@@ -1251,13 +1325,12 @@
       const finish = () => {
         if (done) return;
         done = true;
-        intro.classList.add('out');
-        document.body.classList.remove('intro-on');
-        resolve();
-        setTimeout(() => intro.remove(), 900);
+        const leave = () => { intro.remove(); document.body.classList.remove('intro-on'); resolve(); };
+        if (fx && !calm()) Rift.sweep({ color: [0.36, 0.25, 1], mid: leave });
+        else leave();
       };
       intro.addEventListener('click', finish);
-      setTimeout(finish, calm() ? 200 : 2050);
+      setTimeout(finish, calm() ? 200 : 2300);
     });
   }
 
@@ -1266,7 +1339,7 @@
     await Promise.all(series.map((s) => Posters.src(s)));
   });
   Promise.all([loaded, playIntro()]).then(() => {
-    render({ animate: true });
+    draw({ animate: true });
     askFinished();
     if (isNative && Plugins.App) Plugins.App.getInfo().then((i) => { appVersion = 'v' + i.version; }).catch(() => {});
   });

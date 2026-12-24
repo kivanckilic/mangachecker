@@ -1,6 +1,6 @@
 // Foregrounds painted stroke by stroke over the rendered scenes.
 // Everything is laid out on a 1000 x 2000 page and scaled to the canvas.
-function paint(name, canvas, mapOnly) {
+function paint(name, canvas, mapOnly, look) {
   const g = canvas.getContext('2d'); g.save(); g.scale(canvas.width / 1000, canvas.height / 2000); g.lineCap = g.lineJoin = 'round';
   let seed = 7 + name.length * 131 + name.charCodeAt(0);
   const R = (a = 0, b = 1) => { seed = (seed * 16807) % 2147483647; return a + (seed / 2147483647) * (b - a); };
@@ -77,7 +77,51 @@ function paint(name, canvas, mapOnly) {
   function rock(pts, dark, rim) { g.fillStyle = css(dark); g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.lineTo(1100, 2100); g.lineTo(-100, 2100); g.closePath(); g.fill(); g.strokeStyle = css(rim, 0.85); g.lineWidth = 3.2; g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.stroke();
     for (let i = 0; i < 700; i++) { const a = R(-20, 1020); let b = 2000; for (let j = 0; j < pts.length - 1; j++) if (a >= pts[j][0] && a < pts[j + 1][0]) b = pts[j][1] + (pts[j + 1][1] - pts[j][1]) * (a - pts[j][0]) / (pts[j + 1][0] - pts[j][0]); const t = Math.pow(R(), 1.6), y = b + 6 + t * (2000 - b); g.strokeStyle = css(mix(dark, rim, R(0.02, 0.22) * (1 - t)), 0.8); g.lineWidth = R(2, 9); g.beginPath(); g.moveTo(a, y); g.lineTo(a + R(10, 44), y + R(-14, 20)); g.stroke(); } }
 
-  if (name === 'sunset') {
+  // --- the shadow king: seen from the front, ragged cloak, only the eyes are bright
+  function king(x, y, h, dark, rim, eye) {
+    const k = h / 200; g.save(); g.translate(x, y); g.scale(k, k);
+    const curve = (pts) => { pts.forEach((p, i) => { if (!i) g.moveTo(p[0], p[1]); else if (p.length === 2) g.lineTo(p[0], p[1]); else g.quadraticCurveTo(p[0], p[1], p[2], p[3]); }); };
+    const cloak = () => { g.beginPath(); curve([[-7, -166], [-20, -165, -34, -158], [-50, -164], [-43, -150], [-56, -147], [-44, -138], [-50, -100, -62, -62], [-70, -40, -88, -14], [-70, -20], [-74, 2], [-56, -10], [-52, 8], [-40, -6], [-31, 9], [-22, -4], [-14, 6], [14, 6], [21, -5], [33, 10], [40, -7], [54, 7], [55, -11], [76, 1], [70, -21], [90, -16], [70, -42, 61, -62], [50, -100, 44, -138], [57, -148], [43, -150], [51, -165], [34, -158], [20, -165, 7, -166]]); g.closePath(); g.fill(); };
+    const head = () => { g.beginPath(); curve([[-10, -168], [-12, -176, -11, -182], [-16, -181], [-12, -188], [-18, -191], [-11, -195], [-13, -203], [-6, -199], [-4, -209], [1, -201], [7, -208], [8, -199], [16, -200], [12, -193], [18, -188], [12, -186], [14, -179], [10, -180], [11, -172, 6, -166], [0, -160, -6, -166]]); g.closePath(); g.fill(); };
+    const legs = () => { g.beginPath(); curve([[-15, -78], [-17, -30], [-19, 4], [-24, 9], [-6, 9], [-5, -20], [-1, -62], [1, -62], [6, -20], [7, 9], [25, 9], [19, 4], [17, -30], [15, -78]]); g.closePath(); g.fill(); };
+    for (const s of [-1, 1]) { g.save(); g.translate(s * 0.9, -0.9); g.fillStyle = css(rim); cloak(); head(); g.restore(); }
+    let gr = g.createLinearGradient(0, -170, 0, 5); gr.addColorStop(0, css(dark)); gr.addColorStop(0.6, css(mix(dark, rim, 0.05))); gr.addColorStop(1, css(mix(dark, rim, 0.16))); g.fillStyle = gr; cloak(); g.fillStyle = css(dark); head();
+    // the cloak opens in the middle: armour, belt, folds
+    g.fillStyle = css(mix(dark, rim, 0.13)); g.beginPath(); curve([[-9, -160], [-20, -120, -17, -78], [-24, -30, -29, 7], [29, 7], [24, -30, 17, -78], [20, -120, 9, -160], [0, -152]]); g.closePath(); g.fill();
+    g.fillStyle = css(mix(dark, [0, 0, 0], 0.35)); legs(); g.beginPath(); curve([[-15, -150], [-18, -112, -13, -84], [13, -84], [18, -112, 15, -150], [0, -140]]); g.closePath(); g.fill();
+    g.strokeStyle = css(rim, 0.55); g.lineWidth = 0.8; for (const l of [[[-13, -146], [0, -128], [13, -146]], [[-13, -128], [0, -113], [13, -128]], [[-13, -88], [13, -88]], [[-13, -84], [13, -84]], [[0, -128], [0, -92]]]) { g.beginPath(); curve(l); g.stroke(); }
+    g.lineWidth = 0.7; for (let i = 0; i < 9; i++) for (const s of [-1, 1]) { g.strokeStyle = css(rim, 0.10 + 0.05 * (i % 3)); g.beginPath(); g.moveTo(s * (22 + i * 2), -148); g.quadraticCurveTo(s * (26 + i * 2.6), -80, s * (26 + i * 6.2), -8 - i); g.stroke(); }
+    // sword, point down in the ground
+    g.save(); g.translate(39, -92); g.rotate(-0.05); g.fillStyle = css(mix(dark, rim, 0.25)); g.fillRect(-1.3, -20, 2.6, 20); g.beginPath(); g.arc(0, -21, 2.4, 0, 6.3); g.fill(); g.beginPath(); curve([[-11, -4], [0, 0], [11, -4], [9, 2], [0, 4], [-9, 2]]); g.closePath(); g.fill();
+    gr = g.createLinearGradient(-3, 0, 3, 0); gr.addColorStop(0, css(mix(dark, rim, 0.2))); gr.addColorStop(0.5, css(rim)); gr.addColorStop(0.52, css(mix(dark, rim, 0.45))); gr.addColorStop(1, css(mix(dark, rim, 0.8))); g.fillStyle = gr; g.beginPath(); curve([[-3, 3], [3, 3], [2.4, 96], [0, 104], [-2.4, 96]]); g.closePath(); g.fill(); g.restore();
+    // eyes
+    if (!mapOnly) { g.globalCompositeOperation = 'lighter'; for (const s of [-1, 1]) { const e = g.createRadialGradient(s * 4.6, -182, 0, s * 4.6, -182, 20); e.addColorStop(0, css(eye, 0.9)); e.addColorStop(0.25, css(eye, 0.28)); e.addColorStop(1, css(eye, 0)); g.fillStyle = e; g.fillRect(-24, -200, 48, 36); } g.globalCompositeOperation = 'source-over';
+      for (const s of [-1, 1]) { g.fillStyle = css(mix(eye, [255, 255, 255], 0.75)); g.beginPath(); g.moveTo(s * 1.5, -180); g.quadraticCurveTo(s * 5, -183.6, s * 9.4, -186.2); g.quadraticCurveTo(s * 7, -178.6, s * 1.5, -180); g.fill(); g.strokeStyle = css(eye, 0.55); g.lineWidth = 0.7; g.beginPath(); g.moveTo(s * 8, -185); g.quadraticCurveTo(s * 13, -188, s * 17, -196); g.stroke(); } }
+    g.restore();
+  }
+  function sword(x, y, h, a, dark, rim) { g.save(); g.translate(x, y); g.rotate(a); const w = h * 0.032; g.fillStyle = css(dark); g.fillRect(-w / 2, -h * 0.78, w, h * 0.86); g.fillRect(-w * 0.35, -h, w * 0.7, h * 0.24); g.fillRect(-h * 0.1, -h * 0.79, h * 0.2, w * 0.8); g.beginPath(); g.arc(0, -h, w * 0.75, 0, 6.3); g.fill(); g.strokeStyle = css(rim, 0.9); g.lineWidth = Math.max(0.8, w * 0.2); g.beginPath(); g.moveTo(w / 2, -h * 0.76); g.lineTo(w / 2, -h * 0.02); g.moveTo(-h * 0.1, -h * 0.79); g.lineTo(h * 0.1, -h * 0.79); g.stroke(); g.restore(); }
+  const css6 = (v) => [16, 8, 0].map((b) => (v >> b) & 255), pal6 = () => ({ rim: mix(css6(look.body), css6(look.lit), 0.6), glow: css6(look.body), dark: mix(css6(look.zen), [0, 0, 0], 0.45) });
+  function sparks(cx, cy, n, spread, up) { const { rim, glow } = pal6(); g.globalCompositeOperation = 'lighter'; for (let i = 0; i < n; i++) { const x = cx + G() * spread, y = cy - Math.pow(R(), 0.8) * up, s = 1 + Math.pow(R(), 4) * 7; const e = g.createRadialGradient(x, y, 0, x, y, s * 3); e.addColorStop(0, css(rim, 0.95)); e.addColorStop(0.3, css(glow, 0.5)); e.addColorStop(1, css(glow, 0)); g.fillStyle = e; g.fillRect(x - s * 3, y - s * 3, s * 6, s * 6); } g.globalCompositeOperation = 'source-over'; }
+
+  if (name === 'monarch') {
+    const c = pal6(); king(500, 1750, 800, c.dark, c.rim, c.rim); if (!mapOnly) sparks(500, 1800, 190, 330, 1500);
+  } else if (name === 'eclipse') {
+    const c = pal6(), line = (x) => 1716 - 40 * Math.exp(-Math.pow((x - 500) / 170, 2)) + 16 * Math.sin(x * 0.012) + 7 * Math.sin(x * 0.05);
+    const back = []; for (let i = 0; i < 26; i++) back.push([R(20, 980), R(0, 1)]); back.sort((a, b) => a[1] - b[1]);
+    back.forEach(([x, t]) => { if (Math.abs(x - 500) > 70) sword(x, line(x) - 60 + t * 90, 80 + t * 90, R(-0.32, 0.32), mix(mix(c.dark, c.glow, 0.28), c.dark, t), c.glow); });
+    const pts = []; for (let x = -60; x <= 1080; x += 20) pts.push([x, line(x)]); rock(pts, c.dark, c.glow);
+    figure(500, 1684, 330, { dir: 1, light: 1, dark: c.dark, rim: c.rim, scarf: mix(c.glow, c.dark, 0.35) }); sword(590, 1702, 215, 0.1, c.dark, c.rim);
+    [[90, 1850, 330, -0.2], [250, 1900, 260, 0.16], [905, 1840, 350, 0.17], [745, 1910, 250, -0.12]].forEach((a) => sword(...a, mix(c.dark, [0, 0, 0], 0.4), c.rim));
+    if (!mapOnly) sparks(500, 1900, 200, 420, 1500);
+  } else if (name === 'ascend') {
+    const c = pal6();
+    const shard = (x, y, w, h, near) => { const n = 9, top = [], bot = []; for (let i = 0; i <= n; i++) { const t = i / n; top.push([x - w / 2 + w * t, y + R(-0.05, 0.05) * h - Math.sin(t * 3.14) * h * 0.08]); bot.unshift([x - w / 2 + w * t, y + Math.pow(Math.sin(t * 3.14), 0.7) * h * R(0.6, 1)]); }
+      const dark = mix(mix(c.dark, css6(look.mid), 0.7), c.dark, near); g.fillStyle = css(dark); g.beginPath(); [...top, ...bot].forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fill(); g.save(); g.clip();
+      for (let i = 0; i < 46; i++) { const a = x + R(-0.5, 0.5) * w, b = y + R(0, 1) * h; g.fillStyle = css(mix(dark, Math.abs(a - 500) < Math.abs(x - 500) ? c.glow : [0, 0, 0], R(0.05, 0.28))); g.beginPath(); g.moveTo(a, b); g.lineTo(a + R(-0.1, 0.12) * w, b + R(0.08, 0.3) * h); g.lineTo(a + R(-0.12, 0.05) * w, b + R(0.1, 0.35) * h); g.fill(); } g.restore();
+      g.strokeStyle = css(c.rim, 0.9); g.lineWidth = 1.4 + near * 2; g.beginPath(); top.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.stroke(); };
+    [[150, 900, 90, 70, 0.2], [860, 1010, 120, 90, 0.25], [250, 1180, 70, 60, 0.4], [780, 720, 60, 46, 0.1], [90, 1330, 190, 150, 0.6], [905, 1390, 210, 170, 0.7], [320, 780, 40, 32, 0.1], [700, 1240, 50, 44, 0.5]].forEach((a) => shard(...a));
+    shard(500, 1604, 430, 270, 1); figure(500, 1604, 345, { dir: 1, light: -1, sword: true, dark: c.dark, rim: c.rim }); if (!mapOnly) sparks(500, 1700, 220, 300, 1500);
+  } else if (name === 'sunset') {
     birds(720, 620, 9, 15, 'rgba(50,16,52,.85)');
   } else if (name === 'moon') {
     rock([[-60, 1660], [70, 1640], [150, 1600], [260, 1592], [372, 1604], [430, 1650], [520, 1700], [600, 1790], [700, 1850], [830, 1960], [900, 2040], [1080, 2080]], [9, 9, 30], [176, 168, 238]);
