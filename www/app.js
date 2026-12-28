@@ -9,15 +9,25 @@
   const STORE_KEY = 'series_v1';
   const UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
   const STATUSES = [
-    { id: 'planned', label: 'To read', hint: 'Not started yet' },
+    { id: 'planned', label: 'Wishlist', hint: 'Not started yet' },
     { id: 'reading', label: 'Reading', hint: 'I’m following this one' },
-    { id: 'onhold', label: 'Paused', hint: 'Taking a break, I’ll be back' },
-    { id: 'completed', label: 'Finished', hint: 'I read the last chapter' },
+    { id: 'onhold', label: 'Paused', hint: 'I like it, I’ll be back' },
+    { id: 'completed', label: 'Finished', hint: 'The series ended, I read it all' },
     { id: 'dropped', label: 'Dropped', hint: 'I quit, not going back' },
-    { id: 'disliked', label: 'Didn’t like', hint: 'Tried it, not for me' },
   ];
   const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[1]).label;
   const isPlanned = (s) => s.status === 'planned';
+  const hasLink = (s) => !!(s.template || s.url); // wishlist and finished series can be just a name
+  // The lists of the app. Reading and paused series share the shelf.
+  const TABS = [
+    { id: 'active', label: 'Reading' },
+    { id: 'fav', label: 'Favorites' },
+    { id: 'completed', label: 'Finished' },
+    { id: 'dropped', label: 'Dropped' },
+    { id: 'all', label: 'All series' },
+  ];
+  const inList = (s, id) => id === 'active' ? s.status === 'reading' || s.status === 'onhold'
+    : id === 'fav' ? !!s.fav : id === 'all' ? !isPlanned(s) : s.status === id;
   const TYPES = [{ id: 'manga', label: 'Manga' }, { id: 'manhwa', label: 'Manhwa' }];
   const typeOf = (s) => s.type || 'manga';
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -28,14 +38,14 @@
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 
   let series = [];
-  let filter = 'reading'; // the shelf shows what is being read; the rest has its own tabs
+  let filter = 'active'; // one of TABS, or 'planned' for the wishlist
   let typeFilter = pref('type', 'all');
   let query = '';
   let sort = pref('sort', 'updated');
   let view = pref('look', 'gallery'); // gallery | grid | list
   if (!['gallery', 'grid', 'list'].includes(view)) view = 'gallery';
   let fx = pref('fx', 'on') === 'on';
-  let dayFilter = null;
+  let dayFilter = null, weekOpen = false;
   let searching = false;
   let update = null; // { tag, url }
   let appVersion = '';
@@ -139,7 +149,7 @@
 
   // Last time the user opened / advanced this series.
   const readTime = (s) => (isPlanned(s) ? s.createdAt : s.readAt || s.updatedAt) || 0;
-  const whenText = (s) => (isPlanned(s) ? 'added ' : '') + relTime(readTime(s));
+  const whenText = (s) => (isPlanned(s) || !s.chapter ? 'added ' : '') + relTime(readTime(s));
   const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   function relTime(ts) {
     if (!ts) return 'never';
@@ -298,7 +308,7 @@
   function visible() {
     const q = query.trim().toLowerCase();
     const list = series.filter((s) => inType(s) &&
-      (filter === 'planned' ? isPlanned(s) : q || (filter === 'all' ? !isPlanned(s) : s.status === filter)) && // search finds everything
+      (q && filter !== 'planned' ? true : inList(s, filter)) && // search finds everything
       (dayFilter == null || s.releaseDay === dayFilter) &&
       (!q || s.name.toLowerCase().includes(q) || hostOfSeries(s).includes(q)));
     const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
@@ -308,41 +318,35 @@
     list.sort((a, b) => (isToday(b) - isToday(a)) || cmp(a, b));
     return list;
   }
-  // What the 3D showcase holds: out today first, then the ones with chapters waiting.
-  function showcase(list) {
-    if (filter === 'planned' || sort !== 'updated' || query || searching || dayFilter != null) return [];
-    const reading = list.filter((s) => s.status === 'reading');
-    const ready = reading.filter((s) => isToday(s) || (!s.hiatus && !s.caughtUp));
-    return (ready.length ? ready : reading).slice(0, 8);
-  }
-
   function renderFilters() {
-    const planning = filter === 'planned', shelf = series.filter((s) => !isPlanned(s)), here = filter === 'all' ? shelf : series.filter((s) => s.status === filter), waiting = series.filter(isPlanned).length;
+    const planning = filter === 'planned', shelf = series.filter((s) => !isPlanned(s)), here = series.filter((s) => inList(s, filter)), waiting = series.filter(isPlanned).length;
     $('#planBtn').classList.toggle('on', planning);
     $('#planBtn').setAttribute('aria-pressed', planning);
     $('#planCount').textContent = waiting || '';
     $('#planHead').classList.toggle('hidden', !planning || searching);
-    $('#planHead').innerHTML = `<h1>To read</h1><p>${waiting ? `${waiting} ${waiting === 1 ? 'story is' : 'stories are'} waiting for you` : 'Save what you want to read next'}</p>`;
+    $('#planHead').innerHTML = `<h1>Wishlist</h1><p>${waiting ? `${waiting} ${waiting === 1 ? 'story is' : 'stories are'} waiting for you` : 'Save what you want to read next'}</p>`;
     $('#typeSeg').innerHTML = [{ id: 'all', label: 'All' }, ...TYPES].map((t) => {
       const n = t.id === 'all' ? here.length : here.filter((s) => typeOf(s) === t.id).length;
       return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}" aria-pressed="${typeFilter === t.id}">${t.label}<b>${n}</b></button>`;
     }).join('');
     const pool = shelf.filter(inType);
-    const counts = { all: pool.length };
-    STATUSES.forEach((st) => (counts[st.id] = pool.filter((s) => s.status === st.id).length));
+    const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && inList(s, 'active'));
+    if (!timed.length && dayFilter == null) weekOpen = false;
     const el = $('#filters');
     const left = el.scrollLeft;
-    el.innerHTML = [...STATUSES.filter((x) => x.id !== 'planned'), { id: 'all', label: 'All series' }]
-      .filter((it) => it.id === 'all' || it.id === 'reading' || it.id === filter || counts[it.id])
-      .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}" aria-pressed="${filter === it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
-      .join('');
+    el.innerHTML = TABS.map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}" aria-pressed="${filter === it.id}">${it.label}<b>${series.filter((s) => inType(s) && inList(s, it.id)).length}</b></button>`).join('') +
+      (timed.length ? `<button class="chip ${weekOpen ? 'open' : ''}" data-days aria-expanded="${weekOpen}">By day</button>` : '');
     el.scrollLeft = left;
-    el.classList.toggle('hidden', planning || shelf.length === 0);
+    el.classList.toggle('hidden', planning || series.length === 0);
 
-    // Release week: only once at least one series has a day.
-    const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && s.status === 'reading');
+    // Wishlist and Finished take a name and nothing else.
+    const named = planning || filter === 'completed';
+    $('#quick').classList.toggle('hidden', !named || searching);
+    $('#quick input').placeholder = planning ? 'Add a name to your wishlist' : 'Add a series you finished';
+
+    // Release week: folded away behind the "By day" chip.
     const week = $('#week');
-    week.classList.toggle('hidden', planning || !!query || searching || (!timed.length && dayFilter == null));
+    week.classList.toggle('hidden', planning || !!query || searching || !weekOpen);
     const now = new Date().getDay();
     week.innerHTML = DAY_ORDER.map((d) => {
       const on = timed.filter((s) => s.releaseDay === d);
@@ -354,102 +358,42 @@
   const ICON_DOTS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
   const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
-  const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Up to date</span>' : '');
-  // Outside its own tab a series says where it belongs.
-  const placeText = (s) => ((filter === 'all' || query) && s.status !== 'reading' ? statusLabel(s.status) + ', ' : '');
+  // One tag per series. Anything that is not simply being read says so.
+  const tagHtml = (s) => s.status !== 'reading' ? (filter === 'planned' ? '' : `<span class="tag st-${s.status}">${statusLabel(s.status)}</span>`)
+    : isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '';
+  const HEART = '<svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500S3.500 15.600 3.500 9.400A4.700 4.700 0 0 1 12 6.700a4.700 4.700 0 0 1 8.500 2.700c0 6.200-8.500 11.100-8.500 11.100z"/></svg>';
+  const nameHtml = (s) => (s.fav ? HEART : '') + esc(s.name);
+  const numHtml = (s) => (isPlanned(s) || !s.chapter ? '' : chHtml(s));
   const stampHtml = (s) => (s.hiatus ? '<span class="rest">Hiatus</span>' : '');
-  const hitHtml = (s) => `<button class="hit" ${isPlanned(s) ? `data-act="edit" aria-label="${esc(s.name)}, details"` : `data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"`}></button>`;
+  const hitHtml = (s) => `<button class="hit" ${isPlanned(s) || !hasLink(s) ? `data-act="edit" aria-label="${esc(s.name)}, details"` : `data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"`}></button>`;
   const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
-  const plusHtml = (s) => isPlanned(s) ? `<button class="plus go" data-act="start" aria-label="Start reading ${esc(s.name)}">Start</button>` : `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
+  const plusHtml = (s) => isPlanned(s) ? `<button class="plus go" data-act="start" aria-label="Start reading ${esc(s.name)}">Start</button>` : s.status === 'completed' ? '' : `<button class="plus" data-act="inc" aria-label="${esc(s.name)}, next chapter">+1</button>`;
   // data-id for clicks, --vt so the item can travel between layouts.
   const attrs = (s, i, animate) => `data-id="${s.id}" data-vt style="--vt:v-${s.id};${animate ? `--i:${i}` : ''}"`;
   const cls = (s, i, animate) => (s.hiatus ? ' on-break' : '') + (isToday(s) ? ' today-ring' : '') + (animate && i < 6 ? ' enter' : '');
   const foil = (s) => (s.rating >= 4.5 ? ' foil' : '');
 
+  const look = () => (filter === 'planned' ? 'list' : view); // the wishlist is a plain list of names
   const tileHtml = (s, i, animate) => {
-    const cap = view === 'gallery';
-    const text = `<span class="title">${esc(s.name)}</span>`;
-    const meta = `<span class="meta">${placeText(s)}${whenText(s)}</span>`;
+    const cap = look() === 'gallery';
+    const text = `<span class="title">${nameHtml(s)}</span>`;
+    const meta = `<span class="meta">${whenText(s)}</span>`;
     return `<article class="tile${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       <div class="cover${foil(s)}">${artHtml(s)}<span class="veil"></span><span class="rim"></span>${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}
-        ${cap ? `<div class="cap">${text}${isPlanned(s) ? '' : chHtml(s)}${ratingHtml(s)}${meta}</div>` : isPlanned(s) ? '' : chHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
+        ${cap ? `<div class="cap">${text}${numHtml(s)}${ratingHtml(s)}${meta}</div>` : numHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
       ${cap ? '' : text + meta}
     </article>`;
   };
 
   function rowHtml(s, i, animate) {
-    const meta = [placeText(s) + whenText(s), C.siteName(hostOfSeries(s)) || 'no link'];
+    const meta = [whenText(s), C.siteName(hostOfSeries(s))].filter(Boolean);
     return `<article class="row${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       ${hitHtml(s)}<div class="poster${foil(s)}">${artHtml(s)}</div>
-      <div class="info"><div class="title">${esc(s.name)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
+      <div class="info"><div class="title">${nameHtml(s)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
         ${s.hiatus ? '<span class="tag hiatus">Hiatus</span> ' : ''}${tagHtml(s)}</div>
-      ${isPlanned(s) ? '' : chHtml(s)}${plusHtml(s)}${dotsHtml(s)}
+      ${numHtml(s)}${plusHtml(s)}${dotsHtml(s)}
     </article>`;
   }
-
-  // ---------- 3D showcase ----------
-  const Hero = {
-    ids: [], key: '', at: -1, raf: 0,
-    draw(items) {
-      const root = $('#hero');
-      root.className = items.length ? 'hero' : 'hidden';
-      Hero.ids = items.map((s) => s.id);
-      if (!items.length) { Hero.key = ''; root.innerHTML = ''; return setAmbient(null); }
-      const key = JSON.stringify(items.map((s) => [s.id, s.name, s.poster, s.rating, typeOf(s), s.hiatus]));
-      if (key !== Hero.key) {
-        Hero.key = key;
-        Hero.at = -1;
-        root.innerHTML = `<div class="hscroll">${items.map((s, i) => `<div class="hcard${s.hiatus ? ' on-break' : ''}"><div class="hc">
-            <span class="halo glow"></span><span class="halo"></span>
-            <div class="face${foil(s)}">${artHtml(s)}<span class="vlabel">${typeOf(s) === 'manhwa' ? 'Manhwa' : 'Manga'}</span>${stampHtml(s)}<span class="rim"></span></div>
-            <span class="dim"></span><button data-hero="${i}" data-id="${s.id}" aria-label="${esc(s.name)}"></button>
-          </div></div>`).join('')}</div><div class="hinfo"></div>`;
-        const sc = $('.hscroll', root);
-        sc.addEventListener('scroll', () => { if (!Hero.raf) Hero.raf = requestAnimationFrame(Hero.place); }, { passive: true });
-        sc.onclick = (e) => {
-          const b = e.target.closest('[data-hero]');
-          if (!b) return;
-          const i = Number(b.dataset.hero);
-          const s = series.find((x) => x.id === b.dataset.id);
-          if (i === Hero.at) openSeries(s, b);
-          else sc.scrollTo({ left: i * b.offsetWidth, behavior: 'smooth' });
-        };
-      }
-      Hero.place(true);
-    },
-    // Turns each cover towards the middle, depending on how far it is from it.
-    place(force) {
-      Hero.raf = 0;
-      const sc = $('#hero .hscroll');
-      if (!sc) return;
-      const cards = sc.children;
-      const w = cards[0].offsetWidth || 1;
-      const pos = sc.scrollLeft / w;
-      for (let i = 0; i < cards.length; i++) {
-        const d = Math.max(-3, Math.min(3, i - pos)), a = Math.abs(d), n = Math.min(1, a);
-        cards[i].style.zIndex = 20 - Math.round(a * 4);
-        const c = cards[i].firstElementChild;
-        c.style.transform = `perspective(900px) translate3d(${(-d * 21).toFixed(2)}%,0,${(-n * 130 - a * 30).toFixed(1)}px) rotateY(calc(${(-Math.sign(d) * n * 42).toFixed(2)}deg + var(--ty, 0) * 1deg)) rotateX(calc(var(--tx, 0) * 1deg))`;
-        c.style.setProperty('--dim', (n * 0.5).toFixed(3));
-      }
-      const at = Math.max(0, Math.min(cards.length - 1, Math.round(pos)));
-      if (at === Hero.at && force !== true) return;
-      const moved = at !== Hero.at;
-      Hero.at = at;
-      const s = series.find((x) => x.id === Hero.ids[at]);
-      if (!s) return;
-      const site = C.siteName(hostOfSeries(s));
-      $('#hero .hinfo').innerHTML = `<div class="${moved ? 'swap' : ''}">${chHtml(s)}
-        <h2>${esc(s.name)}</h2>
-        <p class="sub">${tagHtml(s)}<span>${relTime(readTime(s))}</span>${site ? `<span>${esc(site)}</span>` : ''}${ratingHtml(s)}</p></div>
-        <div class="acts" data-id="${s.id}">
-          <button class="orb" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
-          <button class="cta" data-act="open">Open chapter ${esc(s.chapter)}</button>
-          <button class="orb" data-act="inc" aria-label="Next chapter">+1</button>
-        </div>`;
-      setAmbient(s);
-    },
-  };
 
   // The scene behind everything: follows the time of day, or the one picked in Layout.
   let scene = pref('scene', 'auto');
@@ -470,40 +414,37 @@
     document.querySelectorAll('#shelf [data-id]').forEach((old) => {
       if (old.dataset.id !== s.id) return;
       const box = document.createElement('template');
-      box.innerHTML = (view === 'list' ? rowHtml : tileHtml)(s, 0, false);
+      box.innerHTML = (look() === 'list' ? rowHtml : tileHtml)(s, 0, false);
       const el = box.content.firstElementChild;
       const art = $('.art', old);
       if (art) $('.art', el).replaceWith(art);
       $('.chn', el)?.classList.add('tick');
       old.replaceWith(el);
     });
-    if (Hero.ids[Hero.at] === s.id) {
-      Hero.place(true);
-      $('#hero .chn')?.classList.add('tick');
-    }
   }
 
   function draw({ animate = false } = {}) {
     shared = null;
     renderFilters();
     const list = visible();
-    Hero.key = '';
-    Hero.draw(showcase(list));
+    setAmbient(list[0]);
     const shelf = $('#shelf');
-    shelf.className = view;
-    shelf.innerHTML = list.map((s, i) => (view === 'list' ? rowHtml : tileHtml)(s, i, animate)).join('');
+    shelf.className = look();
+    shelf.innerHTML = list.map((s, i) => (look() === 'list' ? rowHtml : tileHtml)(s, i, animate)).join('');
 
     const empty = $('#empty');
     empty.classList.toggle('hidden', list.length > 0);
     if (filter === 'planned' && list.length === 0 && !query) {
-      empty.innerHTML = '<div class="frame"><span class="art"><img src="art/c9.webp" alt=""></span></div><b>Nothing saved yet</b>Heard about a good one? Tap + and save it here. A name is enough, the link can wait.';
+      empty.innerHTML = '<div class="frame"><span class="art"><img src="art/c9.webp" alt=""></span></div><b>Nothing saved yet</b>Heard about a good one? Type its name above, that’s all it needs.';
     } else if (series.length === 0) {
       empty.innerHTML = `<div class="frame"><span class="art"><img src="art/c12.webp" alt=""></span></div>
         <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
       empty.innerHTML = query ? `Nothing matches “${esc(query)}”.`
         : dayFilter != null ? `No releases on ${DAY_LONG[dayFilter]} here.`
-        : filter === 'reading' ? 'Nothing on the go here right now. Your other series are in the tabs above.' : 'No series here yet.';
+        : filter === 'active' ? 'Nothing on the go here right now. Your other series are in the tabs above.'
+        : filter === 'fav' ? '<b>No favorites yet</b>Tap the three dots on a series, then the heart.'
+        : filter === 'completed' ? 'Series you finish land here. Add old ones by name above.' : 'No series here yet.';
     }
   }
 
@@ -559,7 +500,7 @@
       openUrl(url);
     };
     if (!fx || calm() || !Rift.ready) return go();
-    const face = from && (from.closest('#hero') ? $('#hero .hscroll') : from.closest('.tile, .row') || from);
+    const face = from && (from.closest('.tile, .row') || from);
     const r = face ? face.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
     if (navigator.vibrate) navigator.vibrate(12);
     Rift.portal({ x: r.left + r.width / 2, y: r.top + r.height / 2, color: Backdrop.color, mid: go });
@@ -608,7 +549,7 @@
     hideToast();
     hideAsk();
     wrap.classList.remove('closing');
-    $('#sheet').classList.remove('planning');
+    $('#sheet').classList.remove('planning', 'bare', 'ended');
     $('#sheet').classList.toggle('hero', html.includes('class="s-head"'));
     $('#sheet').innerHTML = '<div class="grab"></div><div class="sheet-body">' + html + '</div>' +
       (foot ? `<div class="sheet-foot">${foot}</div>` : '');
@@ -703,13 +644,31 @@
     });
   }
 
-  // later: a series from the reading list that is being started and still needs its chapter link.
+  // A series that is only a name: something to read one day, or finished long ago.
+  const nameOnly = (status) => ({ chapter: status === 'planned' ? '1' : '', template: null, url: null });
+  function inUse(name) {
+    const s = series.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (s) toast(`${s.name} is already in ${inList(s, 'active') ? 'Reading' : statusLabel(s.status)}`);
+    return !!s;
+  }
+  $('#quick').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('#quick input'), name = inp.value.trim();
+    if (!name || inUse(name)) return;
+    const now = Date.now();
+    series.push({ id: uid(), name, ...nameOnly(filter), status: filter, type: typeFilter === 'all' ? 'manga' : typeFilter, poster: 0, createdAt: now, updatedAt: now, readAt: now });
+    persist();
+    inp.value = '';
+    draw();
+  });
+
+  // later: a series from the wishlist that is being started and still needs its chapter link.
   function addSheet(later) {
     let pendingPoster = null;
-    let plan = !later && filter === 'planned';
+    let where = !later && (filter === 'planned' || filter === 'completed') ? filter : 'reading';
     openSheet(`
       <h2>${later ? 'Start reading' : 'New series'}</h2>
-      ${later ? '' : `<div class="seg two" id="aWhere"><button type="button" data-w="0" class="${plan ? '' : 'on'}">Reading now</button><button type="button" data-w="1" class="${plan ? 'on' : ''}">To read later</button></div>`}
+      ${later ? '' : `<div class="seg three" id="aWhere">${['reading', 'planned', 'completed'].map((w) => `<button type="button" data-w="${w}">${statusLabel(w)}</button>`).join('')}</div>`}
       <div class="poster-edit">
         <div id="aPoster"><div class="poster"></div></div>
         <div class="poster-actions">
@@ -720,7 +679,7 @@
       <div class="field"><label>Type</label>
         <div class="seg two" id="aType">${TYPES.map((t, i) => `<button type="button" data-t="${t.id}" class="${(later ? typeOf(later) === t.id : typeFilter === 'all' ? i === 0 : typeFilter === t.id) ? 'on' : ''}">${t.label}</button>`).join('')}</div>
       </div>
-      <div class="field"><label for="fUrl" id="aUrlLabel">Link to any chapter</label><input id="fUrl" type="url" value="${esc((later && later.url) || '')}" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
+      <div class="field" id="aUrlField"><label for="fUrl">Link to any chapter</label><input id="fUrl" type="url" value="${esc((later && later.url) || '')}" inputmode="url" autocomplete="off" placeholder="https://…/chapter-74"></div>
       <div class="field" id="aChField"><label for="fCh">Chapter number in that link</label><input id="fCh" inputmode="decimal" autocomplete="off" placeholder="74"></div>
       <div class="detect hidden" id="fDetect"></div>
       <button class="btn primary" id="fSave">${later ? 'Move to shelf' : 'Add to shelf'}</button>
@@ -730,13 +689,12 @@
       const nameInput = $('#fName', root);
       let type = later ? typeOf(later) : typeFilter === 'all' ? 'manga' : typeFilter;
       const drawWhere = () => {
-        root.querySelectorAll('#aWhere [data-w]').forEach((x) => x.classList.toggle('on', (x.dataset.w === '1') === plan));
-        $('#sheet').classList.toggle('planning', plan);
-        $('#aUrlLabel', root).textContent = plan ? 'Link (optional)' : 'Link to any chapter';
-        if (!later) $('#fSave', root).textContent = plan ? 'Save for later' : 'Add to shelf';
+        root.querySelectorAll('#aWhere [data-w]').forEach((x) => x.classList.toggle('on', x.dataset.w === where));
+        $('#sheet').classList.toggle('planning', where !== 'reading');
+        if (!later) $('#fSave', root).textContent = where === 'reading' ? 'Add to shelf' : `Add to ${statusLabel(where)}`;
       };
       drawWhere();
-      root.querySelectorAll('#aWhere [data-w]').forEach((b) => (b.onclick = () => { plan = b.dataset.w === '1'; drawWhere(); }));
+      root.querySelectorAll('#aWhere [data-w]').forEach((b) => (b.onclick = () => { where = b.dataset.w; drawWhere(); }));
       const drawPoster = () => {
         const name = nameInput.value.trim();
         $('#aPoster', root).innerHTML = `<div class="poster"><span class="art"><img src="${pendingPoster || (later ? coverSrc(later) : sceneSrc(name, type))}" alt=""></span></div>`;
@@ -761,31 +719,30 @@
         const name = nameInput.value.trim();
         let r = d.get();
         if (!name) return toast('Enter the series name');
-        if (plan && !r) {
-          const url = urlInput.value.trim();
-          if (url && !/^https?:\/\//i.test(url)) return toast('The link must start with https://');
-          r = { chapter: '1', template: null, url };
+        if (where !== 'reading') {
+          if (inUse(name)) return;
+          r = nameOnly(where);
         }
         if (!r) return toast('A link and chapter number are required');
         const now = Date.now();
         if (later) {
-          filter = 'reading';
+          filter = 'active';
           closeSheet();
           setTimeout(() => sweep(() => { window.scrollTo(0, 0); patchSeries(later.id, { name, type, ...r, index: null, status: 'reading', readAt: Date.now() }); }), 200);
           return toast(`${name} is on your shelf`);
         }
-        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: plan ? 'planned' : 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
+        const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: where, type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
         if (pendingPoster) { try { await Posters.save(s, pendingPoster); } catch (e) { toast('Couldn’t save the poster'); } }
         series.push(s);
         persist();
         dayFilter = null;
         closeSearch();
-        if (!plan && filter !== 'all') filter = 'reading';
+        if (!inList(s, filter)) filter = where === 'reading' ? 'active' : where;
         if (C.isIndexed(s.template)) siteLink(s, s.chapter).catch(() => {}); // remember the list right away
         if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
         render({ animate: true });
-        toast(plan ? `${name} saved to To read` : `${name} added to your shelf`);
+        toast(where === 'reading' ? `${name} added to your shelf` : `${name} added to ${statusLabel(where)}`);
       };
       setTimeout(() => nameInput.focus(), 350);
     });
@@ -807,13 +764,13 @@
       <div class="s-head">
         ${artHtml(s)}
         <button type="button" class="cover-btn" id="eCover" aria-label="Change poster"><span id="ePosterBox">${posterHtml(s)}</span><span class="change">${s.poster ? 'Change' : 'Add poster'}</span></button>
-        <div><h2>${esc(s.name)}</h2><p>${isPlanned(s) ? 'Added' : 'Last read'} ${relTime(readTime(s))}<br>${esc(fullDate(readTime(s)))}</p></div>
+        <div><h2>${esc(s.name)}</h2><p>${isPlanned(s) || !s.chapter ? 'Added' : 'Last read'} ${relTime(readTime(s))}<br>${esc(fullDate(readTime(s)))}</p><button type="button" class="fav-btn ${s.fav ? 'on' : ''}" id="eFav" aria-pressed="${!!s.fav}">${HEART}Favorite</button></div>
       </div>
 
-      <h3>Chapter</h3>
+      <div class="e-chapter"><h3>Chapter</h3>
       <div class="stepper big"><button type="button" id="eMinus" aria-label="Decrease">−</button><input id="eCh" aria-label="Current chapter" inputmode="decimal" value="${esc(s.chapter)}"><button type="button" id="ePlus" aria-label="Increase">+</button></div>
       ${manual ? `<div class="field"><label for="eManual">${s.url ? 'Link to this chapter (can’t be built automatically for this site)' : 'Link to this chapter'}</label><input id="eManual" type="url" inputmode="url" value="${esc(s.url || '')}" autocomplete="off"></div>` : ''}
-      <div class="detect" id="ePreview"></div>
+      <div class="detect" id="ePreview"></div></div>
 
       <h3>My rating</h3>
       <div class="rate">
@@ -824,9 +781,9 @@
 
       <h3>Status</h3>
       <div class="choices" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}"><b>${x.label}</b><small>${x.hint}</small></button>`).join('')}</div>
-      <h3>Extra marks</h3>
+      <div class="e-ongoing"><h3>Extra marks</h3>
       <div class="toggles">
-        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Up to date</b><small>I read the newest chapter, waiting for the next</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I read the newest chapter, waiting for the next</small></span><i class="sw"></i></button>
         <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>The author paused it, no new chapters for now</small></span><i class="sw"></i></button>
       </div>
 
@@ -835,7 +792,7 @@
         ${DAY_ORDER.map((d) => `<button type="button" data-d="${d}" class="${st.releaseDay === d ? 'on' : ''}">${DAY_SHORT[d]}</button>`).join('')}
         <button type="button" data-d="" class="${st.releaseDay == null ? 'on' : ''}">None</button>
       </div>
-      <p class="hint">On this day the series moves to the top until you read it.</p>
+      <p class="hint">On this day the series moves to the top until you read it.</p></div>
 
       <details class="fold" id="foldPoster"><summary>Poster</summary><div class="fold-in">
         <button type="button" class="small-btn" id="pGallery">Pick from gallery</button>
@@ -907,7 +864,23 @@
           root.querySelectorAll(`${sel} [${attr}]`).forEach((x) => x.classList.toggle('on', x === b));
         }));
       };
+      // Only show what makes sense for the chosen status.
+      const fit = () => {
+        const bare = st.status === 'planned' || (st.status === 'completed' && !hasLink(s) && !s.chapter);
+        $('#sheet').classList.toggle('bare', bare);
+        $('#sheet').classList.toggle('ended', !['reading', 'onhold'].includes(st.status));
+        $('#eOpen').classList.toggle('hidden', bare && !isPlanned(s));
+      };
       group('#eStatus', 'data-v', 'status');
+      $('#eStatus', root).addEventListener('click', fit);
+      fit();
+      $('#eFav', root).onclick = (e) => {
+        s.fav = !s.fav;
+        e.currentTarget.classList.toggle('on', s.fav);
+        e.currentTarget.setAttribute('aria-pressed', s.fav);
+        persist();
+        render();
+      };
       group('#eType', 'data-v', 'type');
       group('#eDays', 'data-d', 'releaseDay', (v) => (v === '' ? null : Number(v)));
 
@@ -943,9 +916,9 @@
 
       // --- save / open ---
       const collect = () => {
-        const ch = C.normalizeChapter(chEl.value);
+        const ch = C.normalizeChapter(chEl.value) ?? ($('#sheet').classList.contains('bare') ? s.chapter : null);
         const name = $('#eName', root).value.trim();
-        if (!ch) { toast('Enter a valid chapter number'); return null; }
+        if (ch == null || (!ch && !$('#sheet').classList.contains('bare'))) { toast('Enter a valid chapter number'); return null; }
         if (!name) { toast('Series name can’t be empty'); return null; }
         const patch = { name, chapter: ch, ...st };
         if (ch !== s.chapter) patch.readAt = Date.now();
@@ -955,10 +928,10 @@
       $('#eSave', root).onclick = () => {
         const patch = collect();
         if (!patch) return;
-        const moved = patch.status !== s.status && filter !== 'all' && patch.status !== filter;
+        const changed = patch.status !== s.status;
         patchSeries(s.id, patch);
         closeSheet();
-        if (moved) toast(`${s.name} moved to ${statusLabel(s.status)}`);
+        if (changed && !inList(s, filter)) toast(`${s.name} moved to ${statusLabel(s.status)}`);
       };
       $('#eOpen', root).onclick = () => {
         const patch = collect();
@@ -1105,7 +1078,7 @@
     });
   }
 
-  // ---------- petals on the wind, and covers that lean with the phone ----------
+  // ---------- petals on the wind, and a backdrop that leans with the phone ----------
   // Three depths: sharp in the middle, soft and large close to the eye.
   const Petals = {
     on: false, list: [], last: 0, sprites: {},
@@ -1170,7 +1143,7 @@
     const alive = fx && !calm() && !document.hidden;
     if (alive) Petals.start(); else Petals.stop();
     Backdrop.setLive(alive && !sheetOpen());
-    if (!fx) { const h = $('#hero').style; h.removeProperty('--tx'); h.removeProperty('--ty'); Backdrop.setLean(0, 0); }
+    if (!fx) Backdrop.setLean(0, 0);
   }
   let rest = null, tiltRaf = 0;
   window.addEventListener('deviceorientation', (e) => {
@@ -1184,9 +1157,6 @@
     const x = lim((rest.b - e.beta) * 0.6), y = lim((e.gamma - rest.g) * 0.6);
     tiltRaf = requestAnimationFrame(() => {
       tiltRaf = 0;
-      const h = $('#hero').style;
-      h.setProperty('--tx', x.toFixed(2));
-      h.setProperty('--ty', y.toFixed(2));
       Backdrop.setLean(y / 14, x / 14);
     });
   });
@@ -1277,6 +1247,7 @@
     if (!sheetOpen()) editSheet(s.id);
   });
   $('#filters').addEventListener('click', (e) => {
+    if (e.target.closest('[data-days]')) { weekOpen = !weekOpen; if (!weekOpen) dayFilter = null; return render({ morph: true }); }
     const b = e.target.closest('[data-filter]');
     if (!b || b.dataset.filter === filter) return;
     filter = b.dataset.filter;
@@ -1297,7 +1268,7 @@
     sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
   });
   function goPlan(on) {
-    filter = on ? 'planned' : 'reading';
+    filter = on ? 'planned' : 'active';
     dayFilter = null;
     closeSearch();
     sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
@@ -1339,11 +1310,10 @@
       else if (searching) { closeSearch(); render({ morph: true }); }
       else if (dayFilter != null) { dayFilter = null; render({ morph: true }); }
       else if (filter === 'planned') goPlan(false);
-      else if (filter !== 'reading') { filter = 'reading'; render({ morph: true }); }
+      else if (filter !== 'active') { filter = 'active'; render({ morph: true }); }
       else Plugins.App.exitApp();
     });
   }
-  window.addEventListener('resize', () => Hero.place());
   document.addEventListener('visibilitychange', () => {
     applyFx();
     if (!document.hidden) applyScene();
@@ -1375,6 +1345,8 @@
 
   const loaded = Store.load().then(async (list) => {
     series = list;
+    // "Didn't like" was dropped as a status of its own.
+    series.forEach((s) => { if (s.status === 'disliked') s.status = 'dropped'; });
     await Promise.all(series.map((s) => Posters.src(s)));
   });
   Promise.all([loaded, playIntro()]).then(() => {

@@ -34,17 +34,17 @@
 
   <main id="home">
     <header id="planHead" class="plan-head hidden"></header>
-    <section id="hero" aria-label="Continue reading"></section>
     <div id="updateBar" class="update-bar hidden"></div>
+    <nav class="chips" id="filters" aria-label="Lists"></nav>
     <nav class="week hidden" id="week" aria-label="Release days"></nav>
-    <nav class="chips" id="filters" aria-label="Status filter"></nav>
+    <form id="quick" class="quick hidden"><input aria-label="Series name" autocomplete="off" enterkeyhint="done"><button type="submit">Add</button></form>
     <div id="shelf"></div>
     <div id="empty" class="empty hidden"></div>
   </main>
 
   <nav class="dock" aria-label="Actions">
     <button id="searchBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>Search</button>
-    <button id="planBtn" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6.500 4h11v16.500L12 16.200 6.500 20.500z"/></svg>To read<em id="planCount"></em></button>
+    <button id="planBtn" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6.500 4h11v16.500L12 16.200 6.500 20.500z"/></svg>Wishlist<em id="planCount"></em></button>
     <button id="lookBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="3.500" width="7" height="10" rx="2.200"/><rect x="13.500" y="3.500" width="7" height="6" rx="2.200"/><rect x="4" y="16.500" width="7" height="4" rx="1.800"/><rect x="13.500" y="12.500" width="7" height="8" rx="2.200"/></svg>Layout</button>
     <button id="menuBtn"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Menu</button>
     <button class="add" id="addBtn" aria-label="Add series"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
