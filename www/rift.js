@@ -1,16 +1,14 @@
 // Quiet full-screen transitions: a dark veil with one thin neon edge. It opens as
-// a circle when a chapter opens, glides across between pages, and +1 sends out a
-// single soft ring. Without WebGL2 every call simply runs its callback.
+// a circle when a chapter opens and glides across between pages. Without WebGL2 every call simply runs its callback.
 (function () {
   'use strict';
   const FRAG = `#version 300 es
 precision highp float;
 uniform vec2 V,C; uniform float p,T,fade,rad; uniform int mode; uniform vec3 col; in vec2 q; out vec4 o;
 void main(){
-  vec2 u=(q*V-C)/V.y; float r=length(u); vec3 c=vec3(0),deep=vec3(.045,.035,.065)+col*.035; float a=0.,e;
+  vec2 u=(q*V-C)/V.y; float r=length(u); vec3 c=vec3(0),deep=vec3(.045,.035,.065)+col*.035; float a=0.;
   vec3 line=mix(col,vec3(1),.35);
-  if(mode==2){ e=r-p*.62; c=line*(exp(-abs(e)*150.)*.55+exp(-abs(e)*22.)*.13)*(1.-p)*(1.-p); }
-  else {
+  {
     float f; // distance inside the veil, in screen heights
     if(mode==0)f=rad-r;
     else { float bend=.10*sin(q.x*3.14159); float y=1.-q.y; float up=rad*1.25-.0-(y-bend+.10),lo=(y-bend+.10)-(rad-1.)*1.25; f=min(up,lo); }
@@ -39,7 +37,7 @@ void main(){
     if (job) settle();
     const mid = o.mid || (() => {});
     if (!gl) return mid();
-    job = { mode, x: o.x ?? window.innerWidth / 2, y: o.y ?? window.innerHeight / 2, col: o.color || [1, 0.35, 0.45], mid, met: false, t0: 0, dur: [900, 820, 850][mode], at: [0.6, 0.5, 0][mode] };
+    job = { mode, x: o.x ?? window.innerWidth / 2, y: o.y ?? window.innerHeight / 2, col: o.color || [1, 0.35, 0.45], mid, met: false, t0: 0, dur: [900, 820][mode], at: [0.6, 0.5][mode] };
     // A covered page must never wait for a frame that does not come (app in the background).
     const j = job; setTimeout(() => reach(j), j.dur * j.at + 260); setTimeout(() => { if (job === j) settle(); }, j.dur + 900);
     cv.style.display = 'block';
@@ -64,5 +62,5 @@ void main(){
     raf = requestAnimationFrame(frame);
     if (p >= j.at) reach(j);
   }
-  window.Rift = { init, portal: (o) => play(0, o), sweep: (o) => play(1, o), burst: (o) => play(2, o), get ready() { return !!gl; } };
+  window.Rift = { init, portal: (o) => play(0, o), sweep: (o) => play(1, o), get ready() { return !!gl; } };
 })();

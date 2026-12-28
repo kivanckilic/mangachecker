@@ -164,7 +164,32 @@
     return m[1].toLowerCase();
   }
 
+  // Some sites (TCB Scans) number every page themselves: /chapters/7977/one-piece-chapter-1180.
+  // Only that id decides which page opens, so the link has to come from the site's own list.
+  const isIndexed = (template) => !!template && /\/chapters\/\d+\/[^/?#]+-chapter-$/i.test(template.prefix);
+
+  // The series page a chapter page links back to: "/mangas/5/one-piece"
+  function listPath(html) {
+    const m = /href=["'](?:https?:\/\/[^/"']+)?(\/mangas\/\d+\/[^"'?#]+)["']/i.exec(html || '');
+    return m ? m[1] : null;
+  }
+
+  // Every chapter on a series page: { "1180": "/chapters/7977/one-piece-chapter-1180", ... }
+  function parseIndex(html) {
+    const out = {};
+    const re = /href=["'](?:https?:\/\/[^/"']+)?(\/chapters\/\d+\/[^"'?#]*?-chapter-0*(\d+)(?:and0*(\d+)|[.-](\d{1,2}))?(?:-review-\d+)?)["']/gi;
+    let m;
+    while ((m = re.exec(html || ''))) {
+      const names = m[3] ? [m[2], m[3]] : [m[4] ? m[2] + '.' + m[4] : m[2]];
+      for (const n of names) if (!out[n]) out[n] = m[1];
+    }
+    return out;
+  }
+
   const api = {
+    isIndexed,
+    listPath,
+    parseIndex,
     parseChapter,
     normalizeChapter,
     nextChapter,

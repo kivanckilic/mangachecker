@@ -9,12 +9,12 @@
   const STORE_KEY = 'series_v1';
   const UA = 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36';
   const STATUSES = [
-    { id: 'planned', label: 'To read' },
-    { id: 'reading', label: 'Reading' },
-    { id: 'onhold', label: 'On hold' },
-    { id: 'completed', label: 'Completed' },
-    { id: 'dropped', label: 'Dropped' },
-    { id: 'disliked', label: 'Disliked' },
+    { id: 'planned', label: 'To read', hint: 'Not started yet' },
+    { id: 'reading', label: 'Reading', hint: 'I’m following this one' },
+    { id: 'onhold', label: 'Paused', hint: 'Taking a break, I’ll be back' },
+    { id: 'completed', label: 'Finished', hint: 'I read the last chapter' },
+    { id: 'dropped', label: 'Dropped', hint: 'I quit, not going back' },
+    { id: 'disliked', label: 'Didn’t like', hint: 'Tried it, not for me' },
   ];
   const statusLabel = (id) => (STATUSES.find((s) => s.id === id) || STATUSES[1]).label;
   const isPlanned = (s) => s.status === 'planned';
@@ -28,7 +28,7 @@
   const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
 
   let series = [];
-  let filter = 'all';
+  let filter = 'reading'; // the shelf shows what is being read; the rest has its own tabs
   let typeFilter = pref('type', 'all');
   let query = '';
   let sort = pref('sort', 'updated');
@@ -107,6 +107,34 @@
     if (s.template) return C.buildUrl(s.template, ch);
     return s.url || null;
   }
+  // Sites with their own page numbers: look the chapter up in the site's list. The part of
+  // the list around the current chapter is remembered, so most opens need no request.
+  async function siteLink(s, ch) {
+    const t = s.template, ix = s.index || {};
+    const full = (path) => new URL(path, t.prefix).href;
+    const known = ix.links && ix.links[ch];
+    if (known && Date.now() - ix.at < 7 * 864e5) return full(known);
+    let all, list = ix.list;
+    try {
+      if (!list) list = C.listPath(String((await httpGet(C.buildUrl(t, ch), 'text')).data));
+      if (list) all = C.parseIndex(String((await httpGet(full(list), 'text')).data));
+      if (!all || !Object.keys(all).length) throw new Error('No chapter list');
+    } catch (e) {
+      console.warn(e);
+      if (known) return full(known);
+      const err = new Error('Couldn’t look up the chapter, opening the site instead');
+      err.page = list ? full(list) : C.buildUrl(t, ch);
+      throw err;
+    }
+    if (s.template === t) {
+      const near = Object.entries(all).filter(([n]) => n >= Number(ch) - 3 && n <= Number(ch) + 60);
+      s.index = { list, at: Date.now(), links: Object.fromEntries(near) };
+      persist();
+    }
+    if (all[ch]) return full(all[ch]);
+    const newest = Math.max(...Object.keys(all).map(Number));
+    throw new Error(Number(ch) > newest ? `Chapter ${ch} isn’t out yet, the newest is ${newest}` : `Chapter ${ch} isn’t on this site`);
+  }
   const hostOfSeries = (s) => C.hostOf(s.template ? s.template.prefix : s.url);
 
   // Last time the user opened / advanced this series.
@@ -128,7 +156,7 @@
   // Release day is today and the user has not read it yet today -> float to the top.
   function isToday(s) {
     if (s.releaseDay == null || s.hiatus) return false;
-    if (s.status !== 'reading' && s.status !== 'onhold') return false;
+    if (s.status !== 'reading') return false;
     if (new Date().getDay() !== s.releaseDay) return false;
     return readTime(s) < startOfToday();
   }
@@ -140,8 +168,8 @@
   const fmtRating = (r) => (r % 1 ? r.toFixed(1) : String(r));
 
   // ---------- chapter number ----------
-  const chHtml = (s, ch = s.chapter, cls = '') =>
-    `<span class="chn ${cls}" style="--len:${String(ch).length}"><i>Ch.</i><b>${esc(ch)}</b></span>`;
+  const chHtml = (s) =>
+    `<span class="chn" style="--len:${String(s.chapter).length}"><small>Last read</small><i>Ch.</i><b>${esc(s.chapter)}</b></span>`;
 
   // ---------- covers for series without a poster: 13 rendered scenes ----------
   const COVERS = { manga: [0, 9, 11, 2, 1, 12, 10, 4], manhwa: [6, 5, 3, 8, 4, 7, 2, 1] };
@@ -228,6 +256,15 @@
   async function findPosterOnSite(s) {
     const start = chapterUrl(s);
     if (!start) throw new Error('No link');
+    if (C.isIndexed(s.template)) {
+      await siteLink(s, s.chapter).catch(() => {});
+      if (!s.index) throw new Error('Couldn’t reach the site');
+      const page = new URL(s.index.list, start).href;
+      const html = String((await httpGet(page, 'text')).data);
+      const pic = [...html.matchAll(/<img[^>]+src=["']([^"']+)["']/gi)].map((m) => m[1]).find((x) => !/logo/i.test(x));
+      if (!pic) throw new Error('No cover found on the site');
+      return imageFromUrl(new URL(pic.replace(/&amp;/g, '&'), page).href, page);
+    }
     const tries = [start];
     const u = new URL(start);
     const parts = u.pathname.replace(/\/+$/, '').split('/');
@@ -247,9 +284,7 @@
   // ---------- toast ----------
   let toastTimer = null;
   function toast(msg, undo) {
-    const el = $('#toast');
-    el.classList.add('hidden');
-    void el.offsetWidth; // restart the pop-in animation
+    const el = $('#toast'); // already up: only the text changes, it does not pop in again
     el.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
     el.classList.remove('hidden');
     if (undo) $('button', el).onclick = () => { hideToast(); undo(); };
@@ -263,8 +298,7 @@
   function visible() {
     const q = query.trim().toLowerCase();
     const list = series.filter((s) => inType(s) &&
-      (filter === 'planned' ? isPlanned(s) : q || !isPlanned(s)) && // the reading list is its own page, but search finds everything
-      (filter === 'all' || s.status === filter) &&
+      (filter === 'planned' ? isPlanned(s) : q || (filter === 'all' ? !isPlanned(s) : s.status === filter)) && // search finds everything
       (dayFilter == null || s.releaseDay === dayFilter) &&
       (!q || s.name.toLowerCase().includes(q) || hostOfSeries(s).includes(q)));
     const byName = (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
@@ -283,7 +317,7 @@
   }
 
   function renderFilters() {
-    const planning = filter === 'planned', here = series.filter((s) => isPlanned(s) === planning), waiting = series.filter(isPlanned).length;
+    const planning = filter === 'planned', shelf = series.filter((s) => !isPlanned(s)), here = filter === 'all' ? shelf : series.filter((s) => s.status === filter), waiting = series.filter(isPlanned).length;
     $('#planBtn').classList.toggle('on', planning);
     $('#planBtn').setAttribute('aria-pressed', planning);
     $('#planCount').textContent = waiting || '';
@@ -293,20 +327,20 @@
       const n = t.id === 'all' ? here.length : here.filter((s) => typeOf(s) === t.id).length;
       return `<button class="${typeFilter === t.id ? 'on' : ''}" data-type="${t.id}" aria-pressed="${typeFilter === t.id}">${t.label}<b>${n}</b></button>`;
     }).join('');
-    const pool = here.filter(inType);
+    const pool = shelf.filter(inType);
     const counts = { all: pool.length };
     STATUSES.forEach((st) => (counts[st.id] = pool.filter((s) => s.status === st.id).length));
     const el = $('#filters');
     const left = el.scrollLeft;
-    el.innerHTML = [{ id: 'all', label: 'All' }, ...STATUSES.filter((x) => x.id !== 'planned')]
-      .filter((it) => it.id === 'all' || it.id === filter || counts[it.id])
+    el.innerHTML = [...STATUSES.filter((x) => x.id !== 'planned'), { id: 'all', label: 'All series' }]
+      .filter((it) => it.id === 'all' || it.id === 'reading' || it.id === filter || counts[it.id])
       .map((it) => `<button class="chip ${filter === it.id ? 'on' : ''}" data-filter="${it.id}" aria-pressed="${filter === it.id}">${it.label}<b>${counts[it.id]}</b></button>`)
       .join('');
     el.scrollLeft = left;
-    el.classList.toggle('hidden', planning || here.length === 0);
+    el.classList.toggle('hidden', planning || shelf.length === 0);
 
     // Release week: only once at least one series has a day.
-    const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && (s.status === 'reading' || s.status === 'onhold'));
+    const timed = pool.filter((s) => s.releaseDay != null && !s.hiatus && s.status === 'reading');
     const week = $('#week');
     week.classList.toggle('hidden', planning || !!query || searching || (!timed.length && dayFilter == null));
     const now = new Date().getDay();
@@ -320,7 +354,9 @@
   const ICON_DOTS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
 
   const ratingHtml = (s) => (s.rating ? `<span class="rating">${starsHtml(s.rating, 'sm')}<span>${fmtRating(s.rating)}</span></span>` : '');
-  const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Caught up</span>' : '');
+  const tagHtml = (s) => (isToday(s) ? '<span class="tag today">New today</span>' : s.caughtUp ? '<span class="tag caught">Up to date</span>' : '');
+  // Outside its own tab a series says where it belongs.
+  const placeText = (s) => ((filter === 'all' || query) && s.status !== 'reading' ? statusLabel(s.status) + ', ' : '');
   const stampHtml = (s) => (s.hiatus ? '<span class="rest">Hiatus</span>' : '');
   const hitHtml = (s) => `<button class="hit" ${isPlanned(s) ? `data-act="edit" aria-label="${esc(s.name)}, details"` : `data-act="open" aria-label="${esc(s.name)}, open chapter ${esc(s.chapter)}"`}></button>`;
   const dotsHtml = (s) => `<button class="dots" data-act="edit" aria-label="Edit ${esc(s.name)}">${ICON_DOTS}</button>`;
@@ -333,7 +369,7 @@
   const tileHtml = (s, i, animate) => {
     const cap = view === 'gallery';
     const text = `<span class="title">${esc(s.name)}</span>`;
-    const meta = `<span class="meta">${whenText(s)}</span>`;
+    const meta = `<span class="meta">${placeText(s)}${whenText(s)}</span>`;
     return `<article class="tile${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       <div class="cover${foil(s)}">${artHtml(s)}<span class="veil"></span><span class="rim"></span>${stampHtml(s)}${tagHtml(s)}${hitHtml(s)}
         ${cap ? `<div class="cap">${text}${isPlanned(s) ? '' : chHtml(s)}${ratingHtml(s)}${meta}</div>` : isPlanned(s) ? '' : chHtml(s)}${dotsHtml(s)}${plusHtml(s)}</div>
@@ -342,8 +378,7 @@
   };
 
   function rowHtml(s, i, animate) {
-    const meta = [whenText(s), C.siteName(hostOfSeries(s)) || 'no link'];
-    if (filter === 'all' && s.status !== 'reading') meta.unshift(statusLabel(s.status));
+    const meta = [placeText(s) + whenText(s), C.siteName(hostOfSeries(s)) || 'no link'];
     return `<article class="row${cls(s, i, animate)}" ${attrs(s, i, animate)}>
       ${hitHtml(s)}<div class="poster${foil(s)}">${artHtml(s)}</div>
       <div class="info"><div class="title">${esc(s.name)}</div><div class="meta">${esc(meta.join(', '))}</div>${ratingHtml(s)}
@@ -409,7 +444,7 @@
         <p class="sub">${tagHtml(s)}<span>${relTime(readTime(s))}</span>${site ? `<span>${esc(site)}</span>` : ''}${ratingHtml(s)}</p></div>
         <div class="acts" data-id="${s.id}">
           <button class="orb" data-act="edit" aria-label="Edit">${ICON_DOTS}</button>
-          <button class="cta" data-act="open">Read chapter ${esc(s.chapter)}</button>
+          <button class="cta" data-act="open">Open chapter ${esc(s.chapter)}</button>
           <button class="orb" data-act="inc" aria-label="Next chapter">+1</button>
         </div>`;
       setAmbient(s);
@@ -429,20 +464,31 @@
     if (src) Backdrop.grade(src);
   }
 
-  // keep: leave every series where it is (after +1), so a second tap hits the same one.
-  let shown = { order: [], hero: [] };
-  function draw({ animate = false, keep = false } = {}) {
+  // After +1: only this series is redrawn, where it stands. The number rolls in place
+  // and the covers stay untouched, so tapping quickly keeps hitting the same button.
+  function refresh(s) {
+    document.querySelectorAll('#shelf [data-id]').forEach((old) => {
+      if (old.dataset.id !== s.id) return;
+      const box = document.createElement('template');
+      box.innerHTML = (view === 'list' ? rowHtml : tileHtml)(s, 0, false);
+      const el = box.content.firstElementChild;
+      const art = $('.art', old);
+      if (art) $('.art', el).replaceWith(art);
+      $('.chn', el)?.classList.add('tick');
+      old.replaceWith(el);
+    });
+    if (Hero.ids[Hero.at] === s.id) {
+      Hero.place(true);
+      $('#hero .chn')?.classList.add('tick');
+    }
+  }
+
+  function draw({ animate = false } = {}) {
     shared = null;
     renderFilters();
     const list = visible();
-    if (keep) {
-      const pos = new Map(shown.order.map((id, i) => [id, i]));
-      list.sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1));
-    }
-    const hero = keep ? shown.hero.map((id) => list.find((s) => s.id === id)).filter(Boolean) : showcase(list);
-    shown = { order: list.map((s) => s.id), hero: hero.map((s) => s.id) };
-    if (!keep) Hero.key = '';
-    Hero.draw(hero);
+    Hero.key = '';
+    Hero.draw(showcase(list));
     const shelf = $('#shelf');
     shelf.className = view;
     shelf.innerHTML = list.map((s, i) => (view === 'list' ? rowHtml : tileHtml)(s, i, animate)).join('');
@@ -456,15 +502,16 @@
         <b>Your shelf is waiting</b>Tap + and paste a link to the chapter you’re on. The app works out the rest.`;
     } else if (list.length === 0) {
       empty.innerHTML = query ? `Nothing matches “${esc(query)}”.`
-        : dayFilter != null ? `No releases on ${DAY_LONG[dayFilter]} here.` : 'No series here yet.';
+        : dayFilter != null ? `No releases on ${DAY_LONG[dayFilter]} here.`
+        : filter === 'reading' ? 'Nothing on the go here right now. Your other series are in the tabs above.' : 'No series here yet.';
     }
   }
 
   // morph: let items glide to their new spot instead of redrawing (falls back to a plain redraw).
   const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let morphing = 0;
-  function render({ animate = false, morph = false, keep = false } = {}) {
-    if (!morph || !document.startViewTransition || document.hidden || calm()) return draw({ animate, keep });
+  function render({ animate = false, morph = false } = {}) {
+    if (!morph || !document.startViewTransition || document.hidden || calm()) return draw({ animate });
     const root = document.documentElement;
     morphing++;
     root.classList.add('morph');
@@ -478,20 +525,9 @@
     if (!s) return;
     Object.assign(s, patch, touch ? { updatedAt: Date.now() } : {});
     persist();
-    render({ keep });
+    if (keep) refresh(s); else render();
   }
 
-  // One soft neon ring while the new number rolls in. Never blocks taps.
-  function bloom(s, from, to) {
-    document.querySelectorAll('.bloom').forEach((x) => x.remove());
-    if (!fx || calm()) return;
-    Rift.burst({ color: Backdrop.color });
-    const el = document.createElement('div');
-    el.className = 'bloom';
-    el.innerHTML = `${chHtml(s, from, 'old')}${chHtml(s, to, 'new')}`;
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 1150);
-  }
   // Changes the page behind a gliding veil.
   function sweep(change) {
     if (!fx || calm() || document.hidden) return change();
@@ -502,16 +538,24 @@
   const READING_KEY = 'reading_now';
   let opening = false;
   // from: the button or cover that was tapped; the circle opens there.
-  function openSeries(s, from) {
-    const url = chapterUrl(s);
+  async function openSeries(s, from) {
+    let url = chapterUrl(s);
     if (!url) { toast('No link yet, add one here'); return editSheet(s.id); }
     if (opening) return;
     opening = true;
     hideAsk();
+    if (C.isIndexed(s.template)) {
+      const wait = setTimeout(() => toast(`Finding chapter ${s.chapter}…`), 250);
+      try { url = await siteLink(s, s.chapter); hideToast(); } catch (e) {
+        toast(e.message);
+        if (!e.page) { opening = false; return; }
+        url = e.page;
+      } finally { clearTimeout(wait); }
+    }
     const go = () => {
       opening = false;
       setPref(READING_KEY, JSON.stringify({ id: s.id, chapter: s.chapter, at: Date.now() }));
-      patchSeries(s.id, { readAt: Date.now() });
+      patchSeries(s.id, { readAt: Date.now(), ...(isPlanned(s) ? { status: 'reading' } : {}) });
       openUrl(url);
     };
     if (!fx || calm() || !Rift.ready) return go();
@@ -523,7 +567,6 @@
   // From the reading list to the shelf. Without a chapter link it asks for one first.
   function startSeries(s, from) {
     if (!s.template) return addSheet(s);
-    s.status = 'reading';
     openSeries(s, from);
   }
   const hideAsk = () => $('#ask').classList.add('hidden');
@@ -551,9 +594,8 @@
     hideAsk();
     const before = { chapter: s.chapter, updatedAt: s.updatedAt, readAt: s.readAt };
     const next = C.nextChapter(s.chapter);
-    bloom(s, s.chapter, next);
     patchSeries(s.id, { chapter: next, readAt: Date.now() }, { keep: true });
-    if (navigator.vibrate) navigator.vibrate([10, 40, 22]);
+    if (navigator.vibrate) navigator.vibrate(10);
     const note = s.template ? '' : ' · update the link from Edit';
     toast(`${s.name}: chapter ${next}${note}`, () => patchSeries(s.id, before, { touch: false, keep: true }));
   }
@@ -626,6 +668,10 @@
         return;
       }
       box.classList.add('ok');
+      if (C.isIndexed(result.template)) {
+        box.innerHTML = '<div class="t">✓ Link understood</div>This site gives every chapter its own page number, so the app finds the right one in the site’s chapter list.';
+        return;
+      }
       box.innerHTML = `<div class="t">✓ Link understood</div>Next chapter: <code>${esc(C.buildUrl(result.template, C.nextChapter(ch)))}</code>`;
     }
     $(urlSel, root).addEventListener('input', run);
@@ -723,9 +769,9 @@
         if (!r) return toast('A link and chapter number are required');
         const now = Date.now();
         if (later) {
-          filter = 'all';
+          filter = 'reading';
           closeSheet();
-          setTimeout(() => sweep(() => { window.scrollTo(0, 0); patchSeries(later.id, { name, type, ...r, status: 'reading', readAt: Date.now() }); }), 200);
+          setTimeout(() => sweep(() => { window.scrollTo(0, 0); patchSeries(later.id, { name, type, ...r, index: null, status: 'reading', readAt: Date.now() }); }), 200);
           return toast(`${name} is on your shelf`);
         }
         const s = { id: uid(), name, chapter: r.chapter, template: r.template, url: r.url, status: plan ? 'planned' : 'reading', type, poster: 0, createdAt: now, updatedAt: now, readAt: now };
@@ -734,7 +780,8 @@
         persist();
         dayFilter = null;
         closeSearch();
-        if (!plan && filter !== 'all' && filter !== 'reading') filter = 'all';
+        if (!plan && filter !== 'all') filter = 'reading';
+        if (C.isIndexed(s.template)) siteLink(s, s.chapter).catch(() => {}); // remember the list right away
         if (typeFilter !== 'all' && typeFilter !== type) typeFilter = 'all';
         closeSheet();
         render({ animate: true });
@@ -776,10 +823,11 @@
       </div>
 
       <h3>Status</h3>
-      <div class="seg five" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}">${x.label}</button>`).join('')}</div>
+      <div class="choices" id="eStatus">${STATUSES.map((x) => `<button type="button" data-v="${x.id}" class="${st.status === x.id ? 'on' : ''}"><b>${x.label}</b><small>${x.hint}</small></button>`).join('')}</div>
+      <h3>Extra marks</h3>
       <div class="toggles">
-        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Caught up</b><small>I’m on the latest released chapter</small></span><i class="sw"></i></button>
-        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>The series is on a break</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.caughtUp ? 'on' : ''}" id="tCaught"><span class="tg-ic">✓</span><span><b>Up to date</b><small>I read the newest chapter, waiting for the next</small></span><i class="sw"></i></button>
+        <button type="button" class="toggle ${st.hiatus ? 'on' : ''}" id="tHiatus"><span class="tg-ic">II</span><span><b>Hiatus</b><small>The author paused it, no new chapters for now</small></span><i class="sw"></i></button>
       </div>
 
       <h3>New chapter day</h3>
@@ -844,7 +892,7 @@
         if (!ch) { box.className = 'detect warn'; box.innerHTML = 'Enter a valid chapter number (e.g. 75 or 75.5).'; return; }
         const url = manual ? $('#eManual', root).value.trim() : C.buildUrl(s.template, ch);
         box.className = 'detect';
-        box.innerHTML = url ? `Opens: <code>${esc(url)}</code>` : 'No link';
+        box.innerHTML = C.isIndexed(s.template) ? `Opens chapter ${esc(ch)}, found in the site’s chapter list` : url ? `Opens: <code>${esc(url)}</code>` : 'No link';
       };
       chEl.addEventListener('input', preview);
       if (manual) $('#eManual', root).addEventListener('input', preview);
@@ -907,8 +955,10 @@
       $('#eSave', root).onclick = () => {
         const patch = collect();
         if (!patch) return;
+        const moved = patch.status !== s.status && filter !== 'all' && patch.status !== filter;
         patchSeries(s.id, patch);
         closeSheet();
+        if (moved) toast(`${s.name} moved to ${statusLabel(s.status)}`);
       };
       $('#eOpen', root).onclick = () => {
         const patch = collect();
@@ -922,7 +972,7 @@
       $('#nSave', root).onclick = () => {
         const r = d.get();
         if (!r) return toast('A new link and chapter number are required');
-        patchSeries(s.id, { template: r.template, url: r.url, chapter: r.chapter });
+        patchSeries(s.id, { template: r.template, url: r.url, chapter: r.chapter, index: null });
         closeSheet();
         toast(r.template ? 'Link updated' : 'Link saved (can’t be built automatically for this site)');
       };
@@ -988,6 +1038,7 @@
         if (!origin) return toast('Enter the new address');
         const list = groups.get(hosts[i]);
         for (const s of list) {
+          s.index = null;
           if (s.template) s.template = { ...s.template, prefix: C.replaceOrigin(s.template.prefix, origin) };
           else if (s.url) s.url = C.replaceOrigin(s.url, origin);
         }
@@ -1246,7 +1297,7 @@
     sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
   });
   function goPlan(on) {
-    filter = on ? 'planned' : 'all';
+    filter = on ? 'planned' : 'reading';
     dayFilter = null;
     closeSearch();
     sweep(() => { window.scrollTo(0, 0); draw({ animate: true }); });
@@ -1288,6 +1339,7 @@
       else if (searching) { closeSearch(); render({ morph: true }); }
       else if (dayFilter != null) { dayFilter = null; render({ morph: true }); }
       else if (filter === 'planned') goPlan(false);
+      else if (filter !== 'reading') { filter = 'reading'; render({ morph: true }); }
       else Plugins.App.exitApp();
     });
   }

@@ -85,3 +85,21 @@ test('site change helpers', () => {
   assert.equal(C.siteName('w56.blue-lock-manga.com'), 'blue-lock-manga.com');
   assert.equal(C.siteName('www.swordmastersson.com'), 'swordmastersson.com');
 });
+
+test('sites with their own page numbers (TCB Scans)', () => {
+  const r = C.detect('https://tcbonepiecechapters.com/chapters/7977/one-piece-chapter-1180', '1180');
+  assert.equal(C.isIndexed(r.template), true);
+  assert.equal(C.isIndexed(C.detect('https://x.com/manga/one-piece-chapter-1180/', '1180').template), false);
+  assert.equal(C.isIndexed(C.detect('https://x.com/title/123/chapter-5', '5').template), false);
+  assert.equal(C.listPath('<a href="/mangas/5/one-piece">View All Chapters</a>'), '/mangas/5/one-piece');
+  const ix = C.parseIndex(`<a href="/chapters/7978/one-piece-chapter-1181" class="x"></a>
+    <a href="/chapters/7977/one-piece-chapter-1180"></a>
+    <a href="/chapters/7389/one-piece-chapter-1086-review-1688718749"></a>
+    <a href="/chapters/8008/black-clover-chapter-391.5"></a>
+    <a href="/chapters/43/bleach-chapter-686-5-review-1687770229"></a>
+    <a href="/chapters/7723/black-clover-chapter-370and371"></a>`);
+  assert.equal(ix['1181'], '/chapters/7978/one-piece-chapter-1181');
+  assert.equal(ix['1086'], '/chapters/7389/one-piece-chapter-1086-review-1688718749');
+  assert.ok(ix['391.5'] && ix['686.5'] && ix['370'] && ix['370'] === ix['371']);
+  assert.equal(ix['1179'], undefined);
+});
